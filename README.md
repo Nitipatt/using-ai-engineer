@@ -123,7 +123,7 @@ Install the `using-ai-engineer` skill into my environment:
      - Project-local: `.agents/skills/using-ai-engineer` or `.cursor/skills/using-ai-engineer`
 
 2. If the repository is available on GitHub:
-   git clone https://github.com/nitipats/using-ai-engineer.git <TARGET_SKILLS_DIR>
+   git clone https://github.com/Nitipatt/using-ai-engineer.git <TARGET_SKILLS_DIR>
 
    Or if installing from a local path:
    git clone /Users/b796an/App/using-ai-engineer <TARGET_SKILLS_DIR>
@@ -142,14 +142,14 @@ Install the `using-ai-engineer` skill into my environment:
 
 **Global install (available across all projects):**
 ```bash
-git clone https://github.com/nitipats/using-ai-engineer.git ~/.antigravity/skills/using-ai-engineer
+git clone https://github.com/Nitipatt/using-ai-engineer.git ~/.antigravity/skills/using-ai-engineer
 chmod +x ~/.antigravity/skills/using-ai-engineer/scripts/*
 ```
 
 **Project-local install:**
 ```bash
 mkdir -p .antigravity/skills
-git clone https://github.com/nitipats/using-ai-engineer.git .antigravity/skills/using-ai-engineer
+git clone https://github.com/Nitipatt/using-ai-engineer.git .antigravity/skills/using-ai-engineer
 chmod +x .antigravity/skills/using-ai-engineer/scripts/*
 ```
 
@@ -157,14 +157,14 @@ chmod +x .antigravity/skills/using-ai-engineer/scripts/*
 
 **Global install:**
 ```bash
-git clone https://github.com/nitipats/using-ai-engineer.git ~/.claude/skills/using-ai-engineer
+git clone https://github.com/Nitipatt/using-ai-engineer.git ~/.claude/skills/using-ai-engineer
 chmod +x ~/.claude/skills/using-ai-engineer/scripts/*
 ```
 
 **Project-local install:**
 ```bash
 mkdir -p .claude/skills
-git clone https://github.com/nitipats/using-ai-engineer.git .claude/skills/using-ai-engineer
+git clone https://github.com/Nitipatt/using-ai-engineer.git .claude/skills/using-ai-engineer
 chmod +x .claude/skills/using-ai-engineer/scripts/*
 ```
 
