@@ -1,0 +1,11 @@
+# Operating system
+.DS_Store
+Thumbs.db
+
+# AI Engineer scratch workspaces
+.ai-engineer/
+
+# Editor / IDE artifacts
+.idea/
+.vscode/
+*.swp

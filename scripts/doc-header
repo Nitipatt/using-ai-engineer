@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Print the standardized Markdown metadata header for docs/[JIRA-XXX] - <Feature>/* files.
+# Automatically resolves Owner Name and Email from git config.
+#
+# Usage: doc-header "<JIRA_TITLE>" ["<BRANCH_NAME>"] ["<EXTRA_KEY: VALUE>"]
+set -euo pipefail
+
+jira_title="${1:-[JIRA-000] - Feature}"
+branch_name="${2:-$(git branch --show-current 2>/dev/null || echo "main")}"
+extra_line="${3:-}"
+
+owner_name="$(git config user.name 2>/dev/null || true)"
+owner_email="$(git config user.email 2>/dev/null || true)"
+[ -n "$owner_name" ] || owner_name="Unknown"
+[ -n "$owner_email" ] || owner_email="unknown@local"
+
+timestamp="$(date "+%Y-%m-%d %H:%M")"
+
+printf '> **JIRA:** %s\n' "$jira_title"
+printf '> **Owner:** %s <%s>\n' "$owner_name" "$owner_email"
+printf '> **Branch:** `%s`\n' "$branch_name"
+if [ -n "$extra_line" ]; then
+  printf '> %s\n' "$extra_line"
+fi
+printf '> **Created:** %s | **Updated:** %s\n' "$timestamp" "$timestamp"
