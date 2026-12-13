@@ -14,7 +14,7 @@ Subagent (general-purpose):
     - Root Cause (if Bugfix): [ROOT_CAUSE_FILE]
     - UI Design (if FE): [UI_DESIGN_FILE]
     - Implementation Plan: [PLAN_FILE] *(provides Global Constraints & Review Focus)*
-    - Task Brief (if per-task review): [BRIEF_FILE]
+    - Task Brief(s) (if per-task or wave review): [BRIEF_FILES]
     - Implementer Report(s) (if per-task review): [REPORT_FILES] *(original + any fix reports)*
     - Prior Findings to Verify (if fix re-review): [PRIOR_FINDINGS | None]
     - Decisions & Rulings Log: [DECISIONS_FILE]
@@ -22,7 +22,7 @@ Subagent (general-purpose):
 
     ## 2. Review Criteria
     1. **Spec & Plan Compliance:** Every requirement implemented; zero unrequested extras (YAGNI); UI state matrix and craft rules respected (if FE).
-    2. **Code Quality & Surgical Scope:** Clean separation of concerns, proper error handling, type safety, no unrelated file churn or dead code, and (for per-task reviews) all diffed files stay strictly within the brief's declared `Files` boundary.
+    2. **Code Quality & Surgical Scope:** Clean separation of concerns, proper error handling, type safety, no unrelated file churn or dead code, and (for per-task/wave reviews) all diffed files stay strictly within the brief(s)' declared `Files` boundary.
     3. **TDD & Test Integrity:** Tests assert real behavior (not mock tautologies), edge cases and Review Focus inputs are covered, test output is pristine.
     4. **Reasonable User Expectation:** Where the spec is silent, grade bugs by their actual impact on a user or caller.
 

@@ -72,10 +72,10 @@ Load the matching reference file before executing each phase:
    - **If Frontend/UI:** Read `references/02-fe-design-craft.md` and write `ui-design.md`.
    - Write `spec.md`, run builder check (`prompts/builder-check-prompt.md`), and pause for user approval (unless `skip` was used).
 3. **Phase 3: Implementation Plan & Execution Gate** — Read `references/03-plan-and-execute.md`.
-   - Write bite-sized TDD tasks with an explicit dependency graph and parallel execution waves to `plan.md`, and initialize `progress.md`.
-   - **MANDATORY PAUSE:** Ask user to select **1. Subagent-driven**, **2. Inline / Native**, or **3. Pause at plan**, with `(Recommended)` reasoning (including wave count and max parallelism).
+   - Write bite-sized TDD tasks (batching same-shape micro-tasks) with an explicit dependency graph and parallel execution waves to `plan.md`, validate via `bash <skill-dir>/scripts/plan-check`, and initialize `progress.md`.
+   - **MANDATORY PAUSE:** Ask user to select **1. Subagent-driven**, **2. Inline / Native**, or **3. Pause at plan**, with `(Recommended)` reasoning (including `plan-check` wave count and max parallelism).
 4. **Phase 4: TDD Implementation** — Read `references/03-plan-and-execute.md` (and `references/05-root-cause-debugging.md` on any unexpected failure).
-   - Execute tasks via Subagent (`prompts/implementer-prompt.md`) — **dispatching unrelated tasks concurrently in parallel waves with safe workspace/commit isolation and parallel per-task reviews** — or Inline, enforcing TDD (`RED` -> `GREEN` -> `REFACTOR`), root-cause debugging on failures, surgical edits, and `progress.md` updates.
+   - Run the Resume Check (`progress.md` + `task-worktree list` + `git log`), then execute incomplete tasks via Subagent (`prompts/implementer-prompt.md`) — **dispatching unrelated tasks concurrently in parallel waves with safe workspace/commit isolation and pipelined per-task reviews** — or Inline, enforcing TDD (`RED` -> `GREEN` -> `REFACTOR`), root-cause debugging on failures, surgical edits, and `progress.md` updates.
 5. **Phase 5: Severity-Gated Review & Fix Loop** — Read `references/04-review-and-finish.md` & `references/05-root-cause-debugging.md`.
    - If Review Loop is ON: run Round `N` (`1..5`), save `reviews/round-N.md` with Resolution Table, investigate root cause + auto-fix via TDD ONLY if unaccepted severities exist.
 6. **Phase 6: Verification, Cleanup & PR Notification** — Read `references/04-review-and-finish.md`.

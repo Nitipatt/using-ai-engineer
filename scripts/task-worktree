@@ -2,7 +2,7 @@
 # Manage isolated per-task git worktrees for parallel Subagent-driven Execution waves.
 #
 # Usage:
-#   task-worktree create    PLAN_FILE TASK_NUMBER [BASE_REF]
+#   task-worktree create    PLAN_FILE TASK_NUMBER [BASE_REF] [--copy REL_PATH]... [--no-env]
 #   task-worktree integrate PLAN_FILE TASK_NUMBER [BASE_REF]
 #   task-worktree cleanup   PLAN_FILE (TASK_NUMBER... | --all)
 #   task-worktree list      PLAN_FILE
@@ -11,7 +11,7 @@ set -euo pipefail
 usage() {
   cat >&2 <<'EOF'
 usage:
-  task-worktree create    PLAN_FILE TASK_NUMBER [BASE_REF]
+  task-worktree create    PLAN_FILE TASK_NUMBER [BASE_REF] [--copy REL_PATH]... [--no-env]
   task-worktree integrate PLAN_FILE TASK_NUMBER [BASE_REF]
   task-worktree cleanup   PLAN_FILE (TASK_NUMBER... | --all)
   task-worktree list      PLAN_FILE
@@ -30,6 +30,7 @@ script_dir=$(cd "$(dirname "$0")" && pwd)
 scratch_dir=$("${BASH:-bash}" "$script_dir/ai-workspace" "$plan")
 slug=$(basename "$scratch_dir")
 wt_base="$scratch_dir/worktrees"
+repo_root=$(CDPATH='' cd -- "$(git rev-parse --show-toplevel)" && pwd -P)
 
 validate_task_num() {
   local num=$1
@@ -44,12 +45,98 @@ task_path() {
   printf '%s/task-%s' "$wt_base" "$1"
 }
 
+detect_cache_hint() {
+  local path_bins=()
+  local hints=()
+  local joined_bins
+  if [ -d "$repo_root/node_modules/.bin" ]; then
+    path_bins+=("${repo_root}/node_modules/.bin")
+  fi
+  if [ -d "$repo_root/.venv/bin" ]; then
+    path_bins+=("${repo_root}/.venv/bin")
+  elif [ -d "$repo_root/venv/bin" ]; then
+    path_bins+=("${repo_root}/venv/bin")
+  fi
+  if [ "${#path_bins[@]}" -gt 0 ]; then
+    joined_bins=$(IFS=:; printf '%s' "${path_bins[*]}")
+    hints+=("PATH=${joined_bins}:\$PATH")
+  fi
+  if [ -f "$repo_root/Cargo.toml" ] && [ -d "$repo_root/target" ]; then
+    hints+=("CARGO_TARGET_DIR=${repo_root}/target")
+  fi
+  if [ "${#hints[@]}" -gt 0 ]; then
+    (IFS=' '; printf '%s' "${hints[*]}")
+  fi
+}
+
+worktree_dirty() {
+  local num=$1
+  local wt=$2
+  local manifest="$wt_base/.task-${num}.copied"
+  local raw filtered="" status_line code fpath entry matched
+  raw=$(git -C "$wt" status --porcelain -uall)
+  if [ -n "$raw" ] && [ -f "$manifest" ]; then
+    while IFS= read -r status_line; do
+      [ -n "$status_line" ] || continue
+      code=${status_line:0:2}
+      fpath=${status_line:3}
+      fpath=${fpath%/}
+      matched=0
+      if [ "$code" = "??" ]; then
+        while IFS= read -r entry; do
+          [ -n "$entry" ] || continue
+          if [ "$fpath" = "$entry" ] || [[ "$fpath" == "${entry}/"* ]]; then
+            matched=1
+            break
+          fi
+        done < "$manifest"
+      fi
+      [ "$matched" -eq 1 ] && continue
+      filtered="${filtered}${status_line}"$'\n'
+    done <<< "$raw"
+    raw=$filtered
+  fi
+  printf '%s' "$raw"
+}
+
 case "$cmd" in
   create)
-    [ $# -ge 1 ] && [ $# -le 2 ] || usage
+    [ $# -ge 1 ] || usage
     n=$1
-    base_ref=${2:-HEAD}
+    shift
     validate_task_num "$n"
+
+    base_ref="HEAD"
+    base_set=0
+    copy_env=1
+    extra_copies=()
+
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --no-env)
+          copy_env=0
+          shift
+          ;;
+        --copy)
+          [ $# -ge 2 ] || usage
+          extra_copies+=("$2")
+          shift 2
+          ;;
+        -*)
+          echo "unknown option: $1" >&2
+          usage
+          ;;
+        *)
+          if [ "$base_set" -eq 0 ]; then
+            base_ref=$1
+            base_set=1
+            shift
+          else
+            usage
+          fi
+          ;;
+      esac
+    done
 
     base_sha=$(git rev-parse --verify --quiet "${base_ref}^{commit}") \
       || { echo "bad BASE_REF: $base_ref" >&2; exit 2; }
@@ -66,13 +153,64 @@ case "$cmd" in
       exit 3
     fi
 
+    # Validate --copy paths BEFORE creating git worktree/branch so errors leave zero orphans
+    if [ "${#extra_copies[@]}" -gt 0 ]; then
+      for rel in "${extra_copies[@]}"; do
+        case "$rel" in
+          /*|..|../*|*/..|*/../*|"")
+            echo "invalid --copy relative path: $rel" >&2
+            exit 2
+            ;;
+        esac
+      done
+    fi
+
     mkdir -p "$wt_base"
     git worktree add -b "$branch" "$wt_path" "$base_sha" >/dev/null 2>&1
+    printf '%s\n' "$base_sha" > "$wt_base/.task-${n}.base"
 
     abs_wt=$(CDPATH='' cd -- "$wt_path" && pwd -P)
+
+    # Safe isolated copy of git-ignored local test env files (never overwrites tracked files)
+    copied_files=()
+    copied_manifest="$wt_base/.task-${n}.copied"
+    rm -f "$copied_manifest"
+    if [ "$copy_env" -eq 1 ]; then
+      for ef in .env .env.local .env.test .env.test.local; do
+        if [ -f "$repo_root/$ef" ] && [ ! -e "$abs_wt/$ef" ] && git -C "$repo_root" check-ignore -q "$ef"; then
+          cp "$repo_root/$ef" "$abs_wt/$ef"
+          copied_files+=("$ef")
+          printf '%s\n' "$ef" >> "$copied_manifest"
+        fi
+      done
+    fi
+
+    # Optional caller-specified untracked files/directories to copy into the isolated worktree
+    if [ "${#extra_copies[@]}" -gt 0 ]; then
+      for rel in "${extra_copies[@]}"; do
+        rel="${rel#./}"
+        rel="${rel%/}"
+        if [ -e "$repo_root/$rel" ] && [ ! -e "$abs_wt/$rel" ]; then
+          mkdir -p "$(dirname "$abs_wt/$rel")"
+          cp -R "$repo_root/$rel" "$abs_wt/$rel"
+          copied_files+=("$rel")
+          printf '%s\n' "$rel" >> "$copied_manifest"
+        fi
+      done
+    fi
+
+    cache_hint=$(detect_cache_hint)
+
     echo "WORKTREE=${abs_wt}"
     echo "BRANCH=${branch}"
     echo "BASE=${base_sha}"
+    if [ "${#copied_files[@]}" -gt 0 ]; then
+      joined_copied=$(IFS=,; printf '%s' "${copied_files[*]}")
+      echo "COPIED_ENV=${joined_copied}"
+    fi
+    if [ -n "$cache_hint" ]; then
+      echo "CACHE_HINT=${cache_hint}"
+    fi
     ;;
 
   integrate)
@@ -90,7 +228,7 @@ case "$cmd" in
     fi
 
     if [ -d "$wt_path" ]; then
-      dirty=$(git -C "$wt_path" status --porcelain)
+      dirty=$(worktree_dirty "$n" "$wt_path")
       if [ -n "$dirty" ]; then
         echo "task ${n} worktree has uncommitted changes at ${wt_path}; commit or clean before integrating" >&2
         exit 3
@@ -143,6 +281,7 @@ case "$cmd" in
           git worktree remove --force "$d" >/dev/null 2>&1 || rm -rf "$d"
           removed_wt=$((removed_wt + 1))
         done
+        rm -f "$wt_base"/.task-*.copied "$wt_base"/.task-*.base
       fi
       git worktree prune >/dev/null 2>&1 || true
       if [ -d "$wt_base" ]; then
@@ -162,6 +301,7 @@ case "$cmd" in
           git worktree remove --force "$wt_path" >/dev/null 2>&1 || rm -rf "$wt_path"
           removed_wt=$((removed_wt + 1))
         fi
+        rm -f "$wt_base/.task-${n}.copied" "$wt_base/.task-${n}.base"
         if git show-ref --verify --quiet "refs/heads/${branch}"; then
           git branch -D "$branch" >/dev/null
           removed_br=$((removed_br + 1))
@@ -185,15 +325,33 @@ case "$cmd" in
       n=${br#"ai-eng/${slug}-task-"}
       wt_path=$(task_path "$n")
       sha=$(git rev-parse --short "$br")
+      base_file="$wt_base/.task-${n}.base"
+      if [ -f "$base_file" ]; then
+        base_full=$(cat "$base_file")
+      else
+        base_full=$(git merge-base HEAD "$br" 2>/dev/null || echo "")
+      fi
+      if [ -n "$base_full" ]; then
+        base_short=$(git rev-parse --short "$base_full")
+        ahead=$(git rev-list --count "${base_full}..${br}" 2>/dev/null || echo "0")
+      else
+        base_short="unknown"
+        ahead="0"
+      fi
       if [ -d "$wt_path" ]; then
         state="clean"
-        [ -z "$(git -C "$wt_path" status --porcelain)" ] || state="dirty"
-        echo "task-${n} | branch=${br} (${sha}) | worktree=${wt_path} [${state}]"
+        [ -z "$(worktree_dirty "$n" "$wt_path")" ] || state="dirty"
+        echo "task-${n} | branch=${br} (${sha}) | base=${base_short} | ahead=${ahead} | worktree=${wt_path} [${state}]"
       else
-        echo "task-${n} | branch=${br} (${sha}) | worktree=none"
+        echo "task-${n} | branch=${br} (${sha}) | base=${base_short} | ahead=${ahead} | worktree=none"
       fi
     done < <(git for-each-ref --format='%(refname:short)' "refs/heads/ai-eng/${slug}-task-*")
-    [ "$found" -eq 1 ] || echo "no active task worktrees for ${slug}"
+    if [ "$found" -eq 0 ]; then
+      echo "no active task worktrees for ${slug}"
+    else
+      cache_hint=$(detect_cache_hint)
+      [ -z "$cache_hint" ] || echo "CACHE_HINT=${cache_hint}"
+    fi
     ;;
 
   *)

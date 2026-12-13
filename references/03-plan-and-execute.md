@@ -11,6 +11,7 @@ Structure the task graph so unrelated tasks run concurrently in **Execution Wave
 3. **Strict Wave Membership Rule:** Tasks `A` and `B` belong in the same parallel wave **if and only if**:
    - Neither consumes an interface or artifact produced by the other (no dependency edge), **AND**
    - Their `Files:` sets (source, test, config, and generated files) are **strictly disjoint** (zero overlap).
+4. **Batch Same-Shape Micro-Tasks (Avoid Subagent Overhead):** When `spec.md` calls for multiple small, repetitive, identical-pattern edits (e.g., 5–6 small field validators, boilerplate DTOs, constant/schema additions, or mechanical 1-line wiring across files) that do not require independent architectural judgment, **batch them into 1 cohesive task** (or 1–2 small batches) instead of spawning a separate implementer + reviewer subagent for each micro-item. Reserve separate parallel tasks for distinct components/modules with substantial independent logic or test suites.
 
 ### `plan.md` Template
 
@@ -89,7 +90,11 @@ git commit -m "feat(<JIRA-XXX>): <concise task summary>"
 1. **Spec Coverage:** Every requirement in `spec.md` (and state in `ui-design.md` or fix in `root-cause.md`) maps to a task.
 2. **Interface Consistency:** Function/type names in `Produces` match downstream `Consumes` verbatim.
 3. **Unambiguous Steps:** Every step specifies exact file paths, signatures, test assertions, and verification commands.
-4. **DAG & Wave Disjointness:** Verify every parallel wave is acyclic (no task in Wave `W` depends on a task in Wave `>= W`) and every pair of tasks in the same wave has strictly disjoint `Files` sets. Extract any shared barrel/router/config edits into an earlier foundation wave or a downstream wiring wave.
+4. **Automated DAG & Wave Disjointness Check (Mandatory):** Run the bundled validator BEFORE presenting the Execution Gate:
+   ```bash
+   bash <skill-dir>/scripts/plan-check "docs/[JIRA-XXX] - <Feature>/plan.md"
+   ```
+   It must exit `0` (`PLAN CHECK: PASS`) confirming every task has valid `Wave`, `Depends On`, and `Files` entries, strictly layered acyclic dependencies (`wave[dep] < wave[task]`), and zero intra-wave file conflicts. Fix any reported conflict (e.g., extract shared barrel/router/config edits into an earlier foundation wave or downstream wiring wave) and re-run until clean. Use its printed wave summary (`Tasks | Waves | Max Parallelism`) in the Execution Gate recommendation below.
 
 ### Initialize `docs/[JIRA-XXX] - <Feature>/progress.md`
 Create `progress.md` with the owner header, initial `BASE_SHA` (`git rev-parse HEAD`), and a wave-aware task status table:
@@ -130,15 +135,27 @@ NO PRODUCTION CODE WITHOUT A FAILING TEST FIRST
 
 ### C. Scratch Workspace, Parallel Wave Execution & Progress Ledger
 
-#### 1. Initialize Scratch & Standardized Artifact Paths
-Run once at the start of Phase 4:
+#### 1. Phase 4 Entry: Crash / Compaction Resume Check & Scratch Setup
+Run at the **start of Phase 4** and immediately after any session restart or context compaction — **BEFORE** dispatching any subagent:
 ```bash
 SCRATCH=$(bash <skill-dir>/scripts/ai-workspace "docs/[JIRA-XXX] - <Feature>/plan.md")
+bash <skill-dir>/scripts/task-worktree list "docs/[JIRA-XXX] - <Feature>/plan.md"
+git status --short
+git log --oneline -n 10
 ```
+Read `docs/[JIRA-XXX] - <Feature>/progress.md` and reconcile live git state (**trust `progress.md` + `git log` + `task-worktree list` over conversation memory**; if using harness-native isolated workspaces, also list active subagents/branches):
+- **Already `complete` in `progress.md` (commits present in `git log`):** DONE — **NEVER re-dispatch**.
+- **Existing task entry in `task-worktree list`** (which prints persisted `base=<sha>`, `ahead=<count>`, `[clean|dirty]`, and `CACHE_HINT`):
+  - `ahead=0 [clean]` -> worktree provisioned but not yet implemented; dispatch implementer directly in that worktree with the printed `CACHE_HINT`.
+  - `ahead>=1 [clean]` -> already implemented (do NOT re-implement). If `progress.md` already marks it `reviewed`, skip straight to integration; otherwise run `review-package "<plan>" "<base>" "<branch>"` + code review, then integrate.
+  - `[dirty]` -> inspect uncommitted changes; either resume in place if TDD state is intact, or run `task-worktree cleanup "<plan>" N` and recreate cleanly.
+  - `worktree=none` -> dangling branch; if `ahead>=1`, review/integrate from `<base>..<branch>` and clean up; if `ahead=0`, run `task-worktree cleanup "<plan>" N`.
+- Resume strictly at the first incomplete wave/task.
+
 Use deterministic per-task filenames inside `$SCRATCH` so parallel subagents never collide:
 - Task Brief: `$SCRATCH/task-<N>-brief.md`
 - Implementer Report: `$SCRATCH/task-<N>-report.md` (append fix rounds, or write `$SCRATCH/task-<N>-fix-<R>-report.md` so original `RED -> GREEN` evidence is never overwritten)
-- Review Diff Package: `$SCRATCH/task-<N>-review.diff` (and `$SCRATCH/task-<N>-fix-<R>.diff` for fix rounds)
+- Review Diff Package: `$SCRATCH/task-<N>-review.diff` (and `$SCRATCH/task-<N>-fix-<R>.diff` for fix rounds; `$SCRATCH/wave-<W>-batch-<B>-review.diff` when using wave-level mechanical review)
 
 Always pass **absolute paths** for `[BRIEF_FILE]`, `[REPORT_FILE]`, `[PLAN_FILE]`, and `[DIFF_FILE]` to subagents so isolated worktrees resolve them identically.
 
@@ -148,6 +165,7 @@ Always pass **absolute paths** for `[BRIEF_FILE]`, `[REPORT_FILE]`, `[PLAN_FILE]
 - Verify every reviewer finding technically against `spec.md` (no blind agreement; reject false positives with a `Ruling:` in `decisions.md`).
 - Fix any valid finding whose severity is NOT in `decisions.md`'s Accepted Severities (i.e., fix `Critical` & `Important` when only `Minor` is accepted; **always** fix `Critical` bugs/failing tests even if Phase 5 Review Loop is `OFF`).
 - Cap per-task fix loops at **3 rounds**; if unresolved after Round 3, stop and escalate or log an explicit `Ruling:` in `decisions.md`.
+- **Wave-Level Combined Review Option (Mechanical Parallel Waves Only):** When a parallel wave batch consists *exclusively* of small, mechanical, single-concern tasks (1–2 files each, complete specs, pristine TDD reports — touching ZERO security, auth, payments, concurrency, data-migration, or multi-file state logic) **AND** Phase 5 Review Loop is `ON`, the controller MAY replace `K` per-task reviewers with **one combined Wave-Batch review** instead: record `BATCH_BASE=$(git rev-parse HEAD)`, integrate/commit all batch tasks onto `HEAD` (cleaning up Mode A temp worktrees first), generate `$SCRATCH/wave-<W>-batch-<B>-review.diff` over `$BATCH_BASE..HEAD`, and dispatch 1 read-only reviewer passing all batch `task-N-brief.md` and `task-N-report.md` files. If unaccepted findings are returned, fix them on `HEAD` (1 fix subagent, or parallel disjoint Mode B fixes) and re-review `$FIX_BASE..HEAD` before the Wave Verification Gate. Never skip review completely.
 
 Execute waves strictly in ascending order (`Wave 1`, `Wave 2`, ..., `Wave W`). Within each wave:
 
@@ -171,22 +189,22 @@ Execute waves strictly in ascending order (`Wave 1`, `Wave 2`, ..., `Wave W`). W
   - **Choose Isolation Mode (Prefer Mode A; use Mode B only when Mode A is impractical — log a brief `Ruling:` in `decisions.md` when choosing Mode B):**
 
     ##### Mode A — Isolated Per-Task Worktree (Preferred — Zero Git / Compiler / Test Collisions)
-    1. **Provision isolated worktrees:**
+    1. **Provision isolated worktrees (with env & cache bootstrapping):**
        - Record `WAVE_BASE=$(git rev-parse HEAD)`.
        - Use harness-native isolated subagent workspaces when available (e.g., Antigravity `Workspace: "share"` [isolated working copy sharing repo storage] or `"branch"`, or Claude Code `isolation: "worktree"`), **OR**
-       - Run `bash <skill-dir>/scripts/task-worktree create "docs/[JIRA-XXX] - <Feature>/plan.md" N "$WAVE_BASE"` for every task `N` in the batch (creates `.ai-engineer/<slug>/worktrees/task-N` on branch `ai-eng/<slug>-task-N` from `$WAVE_BASE`).
+       - Run `bash <skill-dir>/scripts/task-worktree create "docs/[JIRA-XXX] - <Feature>/plan.md" N "$WAVE_BASE"` for every task `N` in the batch (creates `.ai-engineer/<slug>/worktrees/task-N` on branch `ai-eng/<slug>-task-N` from `$WAVE_BASE`, automatically copies git-ignored local `.env*` test files into each worktree, and prints ecosystem `CACHE_HINT` values such as parent `node_modules/.bin`, `.venv/bin`, or `CARGO_TARGET_DIR`). Pass `--copy <rel-path>` if tests require additional untracked local fixtures, or `--no-env` to opt out.
     2. **Dispatch ALL batch implementers concurrently in a SINGLE response:**
        - Issue all `K` subagent dispatch calls together in ONE turn (multiple dispatches in one turn = parallel; one per turn = sequential).
-       - Pass each implementer `[WORKDIR]` = its isolated worktree path, `Execution Wave / Isolation: ISOLATED_WORKTREE (<TASK_BRANCH>)`, `Commit Mode: COMMIT`, absolute `[BRIEF_FILE]`, and absolute `[REPORT_FILE]`.
-    3. **Parallel Per-Task Review & Fix Loop:**
-       - As tasks finish (or once the batch finishes), generate each task's isolated diff package from the feature worktree:
+       - Pass each implementer `[WORKDIR]` = its isolated worktree path, `Execution Wave / Isolation: ISOLATED_WORKTREE (<TASK_BRANCH>)`, `Commit Mode: COMMIT`, absolute `[BRIEF_FILE]`, absolute `[REPORT_FILE]`, and any printed `CACHE_HINT` env prefix (e.g., `PATH` / `CARGO_TARGET_DIR`) so tests reuse existing local tooling/caches without cold rebuilds or falling back to Mode B.
+    3. **Pipelined Per-Task Review & Fix Loop (Default — Do NOT Wait for Slower Siblings):**
+       - **As soon as ANY task `N` implementer finishes** (while slower sibling implementers in the wave are still running), IMMEDIATELY generate its isolated diff package from the feature worktree and dispatch its read-only code reviewer (`prompts/code-reviewer-prompt.md`):
          ```bash
          bash <skill-dir>/scripts/review-package "docs/[JIRA-XXX] - <Feature>/plan.md" "$WAVE_BASE" "<TASK_BRANCH>" "$SCRATCH/task-N-review.diff"
          ```
-       - Dispatch ALL per-task read-only code reviewers (`prompts/code-reviewer-prompt.md`) **concurrently in a SINGLE response** (or pipeline each task's reviewer immediately upon that implementer's completion).
-       - Apply the Unified Per-Task Review Gate: if multiple tasks have unaccepted findings, dispatch fix subagents **concurrently in their respective isolated worktrees** (passing findings in `Review Findings to Fix`, committing `fix(<JIRA-XXX>): ...` on `<TASK_BRANCH>`, writing `$SCRATCH/task-N-fix-<R>-report.md`), regenerate `$SCRATCH/task-N-fix-<R>.diff` over `$PRIOR_TASK_HEAD..<TASK_BRANCH>`, and re-review concurrently passing prior findings plus prior diff file(s) (`task-N-review.diff` and any earlier `task-N-fix-*.diff`) until clean.
+         *(If the harness only wakes the controller once the whole parallel turn completes, dispatch all per-task reviewers concurrently in a SINGLE response. For eligible mechanical waves with Phase 5 ON, you may use the Wave-Level Combined Review Option above after integrating the batch.)*
+       - Apply the Unified Per-Task Review Gate: if a task has unaccepted findings, immediately dispatch its fix subagent in its isolated worktree (while other tasks continue, keeping total active write subagents `<= 4`; pass findings in `Review Findings to Fix`, commit `fix(<JIRA-XXX>): ...` on `<TASK_BRANCH>`, write `$SCRATCH/task-N-fix-<R>-report.md`), regenerate `$SCRATCH/task-N-fix-<R>.diff` over `$PRIOR_TASK_HEAD..<TASK_BRANCH>`, and re-review passing prior findings plus prior diff file(s) (`task-N-review.diff` and any earlier `task-N-fix-*.diff`) until clean. Record `reviewed` in `progress.md` once a pipelined task passes review (so a crash before integration never duplicates its review).
     4. **Batch Integration Barrier & Cleanup:**
-       - Once every task in the batch passes review, integrate commits onto the feature branch in ascending task order:
+       - Once every task in the batch passes review *(or immediately after implementers finish if using the Wave-Level Combined Review Option for an eligible mechanical batch)*, integrate commits onto the feature branch in ascending task order:
          ```bash
          bash <skill-dir>/scripts/task-worktree integrate "docs/[JIRA-XXX] - <Feature>/plan.md" N "$WAVE_BASE"
          ```
@@ -231,3 +249,6 @@ Execute waves strictly in ascending order (`Wave 1`, `Wave 2`, ..., `Wave W`). W
 | *"Let Mode B parallel implementers run `git add` / `git commit` themselves."* | **Git race hazard.** Concurrent commits in a shared worktree trigger `.git/index.lock` failures and mixed diffs. Mode B implementers use `Commit Mode: DEFERRED`; only the controller commits. |
 | *"Run `git add -A` or `git add .` to save typing."* | **Dirty doc/file pollution.** Sweeps unstaged `plan.md`/`progress.md` or sibling files into task commits. Always stage explicit task-scoped file paths. |
 | *"Each task passed in its own worktree — skip Wave Verification and start Wave `W+1`."* | **Hidden integration regression.** Always clean up Mode A worktrees and run the combined Wave Verification Gate on integrated `HEAD` before starting the next wave. |
+| *"Task 2 finished early, but I'll wait 3 minutes for Task 3 before starting Task 2's review."* | **Unnecessary stall.** In Mode A, pipeline each task's `review-package` + read-only reviewer immediately on completion whenever the harness delivers per-subagent completion events. |
+| *"I'll visually eyeball the 10-task wave plan instead of running `scripts/plan-check`."* | **Silent DAG/overlap bugs.** Always run `bash <skill-dir>/scripts/plan-check "<plan>"` before the Execution Gate. |
+| *"Context compacted — I'll restart Phase 4 from Task 1 to be safe."* | **Wasteful rework.** Always run the Phase 4 Resume Check (`progress.md` + `task-worktree list` + `git log`) and never re-dispatch `complete` tasks. |

@@ -50,18 +50,19 @@ Most AI agents jump immediately to writing code when prompted, causing:
                            ▼
 ┌────────────────────────────────────────────────────────┐
 │ Phase 3: Bite-Sized TDD Plan & Execution Gate          │
-│ • Write plan.md (with parallel waves) & progress.md    │
-│ • Pause for user execution choice:                     │
+│ • Write plan.md (waves) + validate via plan-check      │
+│ • Initialize progress.md & pause for execution choice: │
 │   1. Subagent-driven (parallel)  2. Inline  3. Pause   │
 └──────────────────────────┬─────────────────────────────┘
                            ▼
 ┌────────────────────────────────────────────────────────┐
 │ Phase 4: Strict TDD Implementation (Wave-Parallel)     │
+│ • Resume check (progress.md + task-worktree list)      │
 │ • Dispatch independent tasks in parallel waves         │
 │ • RED: Write failing test, verify it fails             │
 │ • GREEN: Minimal code to pass                          │
 │ • REFACTOR: Clean up without changing behavior         │
-│ • Parallel per-task reviews + wave integration gate    │
+│ • Pipelined per-task reviews + wave verification gate  │
 │ • Update progress.md ledger with commit SHAs           │
 └──────────────────────────┬─────────────────────────────┘
                            ▼
@@ -224,9 +225,10 @@ using-ai-engineer/
 └── scripts/
     ├── ai-workspace                  # Initializes scratchpad in .ai-engineer/<slug>/
     ├── doc-header                    # Prepends author & branch metadata to markdown
+    ├── plan-check                    # Validates DAG wave ordering & disjoint file ownership
     ├── review-package                # Bundles git diff, spec, and plan for review
     ├── task-brief                    # Extracts isolated task brief for implementers
-    └── task-worktree                 # Creates, integrates & cleans per-task worktrees
+    └── task-worktree                 # Creates (with env/cache hints), integrates & cleans worktrees
 ```
 
 ---
@@ -237,8 +239,9 @@ using-ai-engineer/
 | :--- | :--- |
 | `scripts/ai-workspace <plan.md>` | Prepares `.ai-engineer/<slug>/` scratch directory and git-ignores it |
 | `scripts/doc-header "<DIR>" "<BRANCH>" "[EXTRA]"` | Generates git metadata header block for all `docs/` files |
+| `scripts/plan-check <plan.md>` | Validates DAG wave ordering, acyclic dependencies, and disjoint file ownership per wave |
 | `scripts/task-brief <plan.md> <task_num>` | Generates a standalone task brief for implementer subagents |
-| `scripts/task-worktree <cmd> <plan.md> ...` | Manages isolated per-task git worktrees (`create`/`integrate`/`cleanup`/`list`) for parallel waves |
+| `scripts/task-worktree <cmd> <plan.md> ...` | Manages isolated per-task git worktrees (`create` with env/cache hints, `integrate`, `cleanup`, `list`) |
 | `scripts/review-package <plan.md> [base_sha] [head_sha]` | Packages git diffs and specs into a single context for reviewers |
 
 ---

@@ -1,0 +1,322 @@
+#!/usr/bin/env bash
+# Validate implementation plan DAG structure, wave ordering, and intra-wave file disjointness.
+#
+# Checks:
+#   1. Every Task has a valid positive Wave number, explicit Depends On field, and Files list.
+#   2. Every dependency references an existing Task in a strictly earlier wave (guarantees acyclic DAG
+#      and zero intra-wave or backward dependencies).
+#   3. No two tasks in the same wave modify or own the same file path.
+#
+# Usage: plan-check PLAN_FILE
+set -euo pipefail
+
+if [ $# -ne 1 ]; then
+  echo "usage: plan-check PLAN_FILE" >&2
+  exit 2
+fi
+
+plan=$1
+[ -f "$plan" ] || { echo "no such plan file: $plan" >&2; exit 2; }
+
+awk '
+function trim(s) {
+  sub(/^[ \t\r\n]+/, "", s)
+  sub(/[ \t\r\n]+$/, "", s)
+  return s
+}
+
+function norm_path(p) {
+  p = trim(p)
+  sub(/^\.\//, "", p)
+  sub(/\/+$/, "", p)
+  return p
+}
+
+function add_err(msg) {
+  err_count++
+  errors[err_count] = msg
+}
+
+function strip_trailing_prose(s,    i, n, ch, in_bt, rest) {
+  n = length(s)
+  in_bt = 0
+  for (i = 1; i <= n; i++) {
+    ch = substr(s, i, 1)
+    if (ch == "`") {
+      in_bt = !in_bt
+      continue
+    }
+    if (!in_bt) {
+      rest = substr(s, i)
+      if (rest ~ /^[ \t]+(—|--|-)[ \t]+/) {
+        return substr(s, 1, i - 1)
+      }
+    }
+  }
+  return s
+}
+
+function record_file(t, raw,    p, key) {
+  p = norm_path(raw)
+  if (p == "") return
+  key = t SUBSEP p
+  if (!(key in task_file_seen)) {
+    task_file_seen[key] = 1
+    task_file_count[t]++
+    task_files[t, task_file_count[t]] = p
+  }
+}
+
+/^```/ {
+  infence = !infence
+  next
+}
+
+infence { next }
+
+# Detect headings
+/^#+[ \t]+/ {
+  in_files = 0
+  match($0, /^#+/)
+  level = RLENGTH
+  if ($0 ~ /^#+[ \t]+Task[ \t]+[0-9]+([^0-9]|$)/) {
+    tmp = $0
+    sub(/^#+[ \t]+Task[ \t]+/, "", tmp)
+    match(tmp, /^[0-9]+/)
+    tnum = substr(tmp, RSTART, RLENGTH) + 0
+    if (tnum in task_seen) {
+      add_err("Duplicate task heading: Task " tnum)
+    } else {
+      task_seen[tnum] = 1
+      task_count++
+      task_order[task_count] = tnum
+    }
+    cur_task = tnum
+    cur_task_level = level
+    next
+  } else if (cur_task > 0 && level <= cur_task_level) {
+    cur_task = 0
+    cur_task_level = 0
+  }
+  next
+}
+
+cur_task == 0 { next }
+
+# Parse **Wave:** N (or Wave: N)
+/^[ \t]*(\*\*)?Wave:(\*\*)?[ \t]*/ {
+  in_files = 0
+  val = $0
+  sub(/^[ \t]*(\*\*)?Wave:(\*\*)?[ \t]*/, "", val)
+  sub(/^\*\*[ \t]*/, "", val)
+  gsub(/`/, "", val)
+  val = trim(val)
+  if (match(val, /^[0-9]+/)) {
+    w = substr(val, RSTART, RLENGTH) + 0
+    if (w >= 1) {
+      task_wave[cur_task] = w
+    } else {
+      add_err("Task " cur_task ": invalid Wave value \"" val "\" (must be >= 1)")
+    }
+  } else {
+    add_err("Task " cur_task ": invalid Wave value \"" val "\" (must be positive integer)")
+  }
+  next
+}
+
+# Parse **Depends On:** None | Task 1, Task 2
+/^[ \t]*(\*\*)?Depends[ \t]+On:(\*\*)?[ \t]*/ {
+  in_files = 0
+  task_has_deps_field[cur_task] = 1
+  val = $0
+  sub(/^[ \t]*(\*\*)?Depends[ \t]+On:(\*\*)?[ \t]*/, "", val)
+  sub(/^\*\*[ \t]*/, "", val)
+  gsub(/`/, "", val)
+  # Strip parenthetical annotations such as "(Wave 1)" or "(shared types)"
+  while (match(val, /\([^)]*\)/)) {
+    val = substr(val, 1, RSTART - 1) substr(val, RSTART + RLENGTH)
+  }
+  val = trim(val)
+  low = tolower(val)
+  if (low == "" || low == "none" || low == "-" || low == "n/a") {
+    next
+  }
+  # Extract explicit "Task N" references first
+  found_dep = 0
+  rest = val
+  while (match(rest, /[Tt]ask[ \t]+[0-9]+/)) {
+    tok = substr(rest, RSTART, RLENGTH)
+    sub(/^[Tt]ask[ \t]+/, "", tok)
+    d = tok + 0
+    dep_key = cur_task SUBSEP d
+    if (!(dep_key in task_dep_seen)) {
+      task_dep_seen[dep_key] = 1
+      task_dep_count[cur_task]++
+      task_deps[cur_task, task_dep_count[cur_task]] = d
+    }
+    found_dep = 1
+    rest = substr(rest, RSTART + RLENGTH)
+  }
+  # Fallback: bare integer list (e.g. "1, 2") if no "Task N" token was present
+  if (!found_dep) {
+    nparts = split(val, parts, /[,; \t]+/)
+    for (i = 1; i <= nparts; i++) {
+      if (parts[i] ~ /^[0-9]+$/) {
+        d = parts[i] + 0
+        dep_key = cur_task SUBSEP d
+        if (!(dep_key in task_dep_seen)) {
+          task_dep_seen[dep_key] = 1
+          task_dep_count[cur_task]++
+          task_deps[cur_task, task_dep_count[cur_task]] = d
+        }
+        found_dep = 1
+      }
+    }
+  }
+  if (!found_dep) {
+    add_err("Task " cur_task ": could not parse Depends On value \"" val "\" (use None or Task N)")
+  }
+  next
+}
+
+# Start of **Files ...:** section
+/^[ \t]*(\*\*)?Files([ \t]*\([^)]*\))?:(\*\*)?/ {
+  in_files = 1
+  next
+}
+
+# Inside **Files:** bullet list
+in_files {
+  if ($0 ~ /^[ \t]*$/) {
+    in_files = 0
+    next
+  }
+  if ($0 ~ /^[ \t]*(\*\*[A-Za-z]|---)/) {
+    in_files = 0
+    next
+  }
+  if ($0 ~ /^[ \t]*[-*][ \t]+/) {
+    line = strip_trailing_prose($0)
+    # Prefer backtick-quoted paths on the bullet line (supports multiple paths on one line)
+    extracted = 0
+    rest = line
+    while (match(rest, /`[^`]+`/)) {
+      p = substr(rest, RSTART + 1, RLENGTH - 2)
+      record_file(cur_task, p)
+      extracted = 1
+      rest = substr(rest, RSTART + RLENGTH)
+    }
+    if (!extracted) {
+      # Fallback: strip bullet and optional Create/Modify/Test/Delete prefix
+      sub(/^[ \t]*[-*][ \t]+/, "", line)
+      sub(/^([Cc]reate\/[Mm]odify|[Cc]reate|[Mm]odify|[Uu]pdate|[Dd]elete|[Tt]est|[Ee]dit):[ \t]*/, "", line)
+      sub(/[ \t]+\(.*$/, "", line)
+      record_file(cur_task, line)
+    }
+    next
+  }
+  in_files = 0
+}
+
+END {
+  if (task_count == 0) {
+    add_err("No tasks found (expected headings matching \"### Task N: ...\")")
+  }
+
+  max_wave = 0
+  for (i = 1; i <= task_count; i++) {
+    t = task_order[i]
+    if (!(t in task_wave)) {
+      add_err("Task " t ": missing **Wave:** field")
+    } else {
+      w = task_wave[t]
+      if (w > max_wave) max_wave = w
+      wave_task_count[w]++
+      wave_tasks[w, wave_task_count[w]] = t
+    }
+    if (!(t in task_has_deps_field)) {
+      add_err("Task " t ": missing **Depends On:** field")
+    }
+    if ((task_file_count[t] + 0) == 0) {
+      add_err("Task " t ": missing **Files:** entries")
+    }
+  }
+
+  # Validate dependencies and strict wave layering (guarantees acyclic DAG)
+  for (i = 1; i <= task_count; i++) {
+    t = task_order[i]
+    dc = task_dep_count[t] + 0
+    for (j = 1; j <= dc; j++) {
+      d = task_deps[t, j]
+      if (d == t) {
+        add_err("Task " t ": depends on itself")
+      } else if (!(d in task_seen)) {
+        add_err("Task " t ": depends on unknown Task " d)
+      } else if ((t in task_wave) && (d in task_wave)) {
+        if (task_wave[d] == task_wave[t]) {
+          add_err("WAVE DEPENDENCY CONFLICT: Task " t " (Wave " task_wave[t] ") depends on Task " d " in the SAME wave (Wave " task_wave[d] ")")
+        } else if (task_wave[d] > task_wave[t]) {
+          add_err("WAVE ORDER CONFLICT: Task " t " (Wave " task_wave[t] ") depends on Task " d " in a LATER wave (Wave " task_wave[d] ")")
+        }
+      }
+    }
+  }
+
+  # Validate strictly disjoint file ownership within every wave
+  for (w = 1; w <= max_wave; w++) {
+    wc = wave_task_count[w] + 0
+    if (wc < 2) continue
+    delete owner
+    for (i = 1; i <= wc; i++) {
+      t = wave_tasks[w, i]
+      fc = task_file_count[t] + 0
+      for (f = 1; f <= fc; f++) {
+        p = task_files[t, f]
+        if (p in owner) {
+          add_err("FILE CONFLICT in Wave " w ": Task " owner[p] " and Task " t " both touch \"" p "\"")
+        } else {
+          owner[p] = t
+        }
+      }
+    }
+  }
+
+  if (err_count > 0) {
+    print "PLAN CHECK: FAIL (" err_count " issue(s))" > "/dev/stderr"
+    for (i = 1; i <= err_count; i++) {
+      print "  - " errors[i] > "/dev/stderr"
+    }
+    exit 1
+  }
+
+  # Build summary
+  nonempty_waves = 0
+  max_par = 0
+  max_par_wave = 0
+  for (w = 1; w <= max_wave; w++) {
+    wc = wave_task_count[w] + 0
+    if (wc == 0) continue
+    nonempty_waves++
+    if (wc > max_par) {
+      max_par = wc
+      max_par_wave = w
+    }
+  }
+
+  printf "PLAN CHECK: PASS\n"
+  printf "Tasks: %d | Waves: %d | Max Parallelism: %d (Wave %d)\n", task_count, nonempty_waves, max_par, max_par_wave
+  for (w = 1; w <= max_wave; w++) {
+    wc = wave_task_count[w] + 0
+    if (wc == 0) continue
+    tlist = ""
+    for (i = 1; i <= wc; i++) {
+      tlist = (i == 1 ? "" : tlist ", ") "Task " wave_tasks[w, i]
+    }
+    mode = (wc >= 2 ? "Parallel x" wc : "Sequential")
+    printf "  - Wave %d (%s): %s\n", w, mode, tlist
+    if (wc > 4) {
+      printf "    Note: Wave %d has %d tasks (>4 concurrency cap) -> execute in sub-batches of <= 4\n", w, wc
+    }
+  }
+}
+' "$plan"
