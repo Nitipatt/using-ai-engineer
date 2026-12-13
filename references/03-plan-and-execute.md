@@ -12,6 +12,10 @@ Structure the task graph so unrelated tasks run concurrently in **Execution Wave
    - Neither consumes an interface or artifact produced by the other (no dependency edge), **AND**
    - Their `Files:` sets (source, test, config, and generated files) are **strictly disjoint** (zero overlap).
 4. **Batch Same-Shape Micro-Tasks (Avoid Subagent Overhead):** When `spec.md` calls for multiple small, repetitive, identical-pattern edits (e.g., 5–6 small field validators, boilerplate DTOs, constant/schema additions, or mechanical 1-line wiring across files) that do not require independent architectural judgment, **batch them into 1 cohesive task** (or 1–2 small batches) instead of spawning a separate implementer + reviewer subagent for each micro-item. Reserve separate parallel tasks for distinct components/modules with substantial independent logic or test suites.
+5. **Contract-First Full-Stack Split (Parallel BE + FE):** On full-stack features, never serialize Frontend behind Backend unnecessarily. Place the **Shared API Contract** (request/response schemas, TypeScript/OpenAPI types, and deterministic mock fixtures) in **Wave 1**, then run **Backend endpoints/services** AND **Frontend UI components/hooks (tested against the shared contract & mock fixtures)** **concurrently in Wave 2**, and converge API client wiring + end-to-end integration tests in **Wave 3**.
+6. **Shared-Resource & DB/Migration Safety:** File disjointness alone is not enough when tasks contend for shared external state:
+   - **DB Schemas & Migrations** (Prisma, Drizzle, Alembic, TypeORM, SQL migrations) MUST live in an early **Sequential Wave (`Wave 1`)** so migration timestamps/sequence numbers never collide.
+   - **Shared DB / Redis / Fixed-Port Integration Tests** MUST either isolate per-worktree resources (unique `DATABASE_URL` schema/SQLite path, dynamic `PORT=0`, isolated test container) OR run in a **Sequential Wave** to prevent flaky table locks and `EADDRINUSE` failures.
 
 ### `plan.md` Template
 
@@ -97,8 +101,7 @@ git commit -m "feat(<JIRA-XXX>): <concise task summary>"
    It must exit `0` (`PLAN CHECK: PASS`) confirming every task has valid `Wave`, `Depends On`, and `Files` entries, strictly layered acyclic dependencies (`wave[dep] < wave[task]`), and zero intra-wave file conflicts. Fix any reported conflict (e.g., extract shared barrel/router/config edits into an earlier foundation wave or downstream wiring wave) and re-run until clean. Use its printed wave summary (`Tasks | Waves | Max Parallelism`) in the Execution Gate recommendation below.
 
 ### Initialize `docs/[JIRA-XXX] - <Feature>/progress.md`
-Create `progress.md` with the owner header, initial `BASE_SHA` (`git rev-parse HEAD`), and a wave-aware task status table:
-`| Wave | Task | Depends On | Mode | Status | Commits | TDD Evidence |` (initialized `pending` for `Task 1..N`; `Mode` is `Sequential`, `Parallel-A`, `Parallel-B`, or `Inline`), plus a `## Wave Verification Log` section.
+Create `progress.md` with the owner header, initial `BASE_SHA` (`git rev-parse HEAD`), a wave-aware task status table (`| Wave | Task | Depends On | Mode | Status | Commits | TDD Evidence |` initialized `pending` for `Task 1..N`; `Mode` is `Sequential`, `Parallel-A`, `Parallel-B`, or `Inline`), a `## Wave Verification Log` section, and an `## Execution Telemetry` section updated upon Phase 4/5 completion.
 
 ---
 
@@ -128,7 +131,8 @@ State your recommendation in one sentence including the detected wave shape (e.g
 ```text
 NO PRODUCTION CODE WITHOUT A FAILING TEST FIRST
 ```
-- **RED:** Write one behavioral test first. Run it and watch it fail for the expected reason.
+- **Genuine `RED`:** Write one behavioral test first. Run it and confirm it fails specifically for the missing symbol or behavioral assertion being built — **never** accept a syntax error, broken import-path typo, missing test config, or unrelated fixture crash as `RED`.
+- **Anti-Mock-Tautology Guard:** Never mock the unit-under-test (mock only external I/O boundaries such as network, clock, filesystem, or third-party APIs when required). Assert real observable outcomes (return values, state mutations, rendered DOM/UI, or thrown errors) — never rely solely on `toHaveBeenCalled()` tautologies.
 - **GREEN:** Write minimal production code to pass the test. Run the test and confirm green + pristine output.
 - **REFACTOR:** Clean up duplication while keeping tests green.
 - **Violation Recovery:** If production code was written before a failing test, delete the production changes and start the task's RED step over.
@@ -246,6 +250,25 @@ Execute waves in ascending order (`Wave 1`, `Wave 2`, ..., `Wave W`; unless down
 - Record each completed task's Wave, Mode (`Sequential | Parallel-A | Parallel-B | Inline`), `complete` status, commit SHAs/range (`<base7>..<head7>`, or comma-separated `<sha1>, <fix-sha>` for non-contiguous Mode B fixes), `RED` failure summary, and `GREEN` pass count in `docs/[JIRA-XXX] - <Feature>/progress.md`.
 - Record the Wave Verification Gate command and result under `## Wave Verification Log`.
 - Check off `- [x]` for completed tasks in `plan.md`.
+- **Finalize `## Execution Telemetry` in `progress.md`** once Phase 4 completes (and append Phase 5 counts in Phase 6 — record ONLY directly observed facts, never fabricated timings):
+  ```markdown
+  ## Execution Telemetry
+  - **Track:** <Full 6-Phase | Express>
+  - **Execution Mode:** <Subagent-driven (Mode A | Mode B | Ready-Queue) | Inline>
+  - **Waves / Tasks:** <W> waves, <N> tasks (Max Parallelism: <P>)
+  - **Phase 4 Review / Fix Rounds:** <R4> review(s), <F4> fix round(s)
+  - **Phase 5 Review / Fix Rounds:** <R5> round(s) (<Single | Multi-Lens>), <F5> fix round(s)
+  - **Mode B Fallbacks / Conflicts:** <count or None>
+  ```
+
+#### 4. Emergency Abort / Mid-Wave Teardown
+If the user cancels or aborts a task mid-wave (e.g., cancelled ticket or requirement pivot), cleanly remove all temporary wave worktrees and branches in one command:
+```bash
+bash <skill-dir>/scripts/task-worktree abort "docs/[JIRA-XXX] - <Feature>/plan.md" --remove-scratch
+# Or if docs/[JIRA-XXX] - <Feature>/ was already removed:
+bash <skill-dir>/scripts/task-worktree abort --slug "<slug>" --remove-scratch
+```
+*(If harness-native isolated workspaces were used instead of `scripts/task-worktree`, terminate active task subagents and remove their temp workspaces/branches via the harness cleanup tool, then remove `.ai-engineer/<slug>/`. Never delete the outer Phase-1 feature worktree `.worktrees/<branch>` or feature branch without explicit user confirmation.)*
 
 ---
 
@@ -255,6 +278,7 @@ Execute waves in ascending order (`Wave 1`, `Wave 2`, ..., `Wave W`; unless down
 |---|---|
 | *"Tasks 2, 3, 4 are independent, I'll just run them sequentially — simpler."* | **False serialization.** In Subagent-driven Execution, unrelated tasks with disjoint files MUST be placed in the same wave and dispatched concurrently in a single turn. |
 | *"Deadline pressure — let's parallelize 3 tasks that all edit `src/routes/index.ts`."* | **Unsafe parallelization.** Never put overlapping files in the same parallel wave. Split the shared barrel/registry into a downstream wiring wave so the 3 handlers run in parallel safely. |
+| *"Let's run two DB migrations or shared-port integration tests in parallel."* | **Shared-resource flake.** Put DB migrations in Wave 1 (Sequential), and either isolate DB schema/port per worktree (`PORT=0`, unique `DATABASE_URL`) or sequence shared-DB integration tests. |
 | *"Let Mode B parallel implementers run `git add` / `git commit` themselves."* | **Git race hazard.** Concurrent commits in a shared worktree trigger `.git/index.lock` failures and mixed diffs. Mode B implementers use `Commit Mode: DEFERRED`; only the controller commits. |
 | *"Run `git add -A` or `git add .` to save typing."* | **Dirty doc/file pollution.** Sweeps unstaged `plan.md`/`progress.md` or sibling files into task commits. Always stage explicit task-scoped file paths. |
 | *"Each task passed in its own worktree — skip Wave Verification and start Wave `W+1`."* | **Hidden integration regression.** Always clean up Mode A worktrees and run the combined Wave Verification Gate on integrated `HEAD` before starting the next wave (or at join nodes / final integration when using Mode A Dynamic DAG Ready-Queue). |

@@ -18,6 +18,15 @@ When `using-ai-engineer` is active, it **supersedes and replaces** `brainstormin
 - **Do NOT invoke those skills via the `skill` tool.** Everything needed lives in this skill's `references/`, `prompts/`, and `scripts/`.
 - **Do NOT mention skill names or internal workflow names to the user.**
 
+## Harness Tool Mapping
+
+| Harness | User Questions | Parallel / Isolated Subagent | Fallback Isolation |
+|---|---|---|---|
+| **Antigravity** | `ask_question` | `invoke_subagent(TypeName="self", Workspace="share"\|"branch")` (multiple calls in 1 turn) | `scripts/task-worktree` |
+| **Claude Code** | `AskUserQuestion` | `Agent(isolation="worktree")` (multiple calls in 1 turn) | `scripts/task-worktree` |
+| **Cursor / Windsurf** | Structured chat choices | Parallel subagent calls + `scripts/task-worktree` | Mode B (`DEFERRED`) |
+| **Codex / OpenCode** | Structured chat choices | Parallel subagent calls + `scripts/task-worktree` | Mode B (`DEFERRED`) |
+
 <HARD-GATE>
 1. **Phase 1 Entry Gate (Before Any Analysis, Debugging, Spec, Plan, or Code):**
    Your VERY FIRST action MUST be reading `references/01-grill-and-workspace.md` and asking **Phase 1 Round 1** (JIRA Card & Feature Name, Workflow Track, Workspace Mode, Review & Auto-Fix Loop, plus initial requirement questions — each with 3 choices, Option 1 `(Recommended)`, free-text option, and the `skip` notice).
@@ -82,5 +91,5 @@ Load the matching reference file before executing each phase:
    - Run the Resume Check (`progress.md` + `task-worktree list` + `git log`), then execute incomplete tasks via Subagent (`prompts/implementer-prompt.md`) — **dispatching unrelated tasks concurrently in parallel waves (with Mode A pipelined reviews and optional Dynamic DAG Ready-Queue)** — or Inline, enforcing non-interactive commands, TDD (`RED` -> `GREEN` -> `REFACTOR`), root-cause debugging on failures, surgical edits, FE visual verification (when browser/DevTools available), and `progress.md` updates.
 5. **Phase 5: Severity-Gated Review & Fix Loop** — Read `references/04-review-and-finish.md` & `references/05-root-cause-debugging.md`.
    - If Review Loop is ON: run Round `N` (`1..5`; using **Parallel Multi-Lens Review** when filtered diff `> 400` lines or `> 8` files, with disk-backed reviewer reports and compact verdicts), save `reviews/round-N.md` with Resolution Table, investigate root cause + auto-fix via TDD ONLY if unaccepted severities exist.
-6. **Phase 6: Verification, Cleanup & PR Notification** — Read `references/04-review-and-finish.md`.
-   - Run full non-interactive test/typecheck/lint suite (plus FE Visual Verification Gate in `references/02-fe-design-craft.md` if FE & browser available), finalize `README.md`, delete `.ai-engineer/<slug>/`, notify user, and ask: **1. Push & create PR (Recommended)** / **2. Merge locally** / **3. Keep branch as-is**.
+6. **Phase 6: Verification, Pre-PR Hygiene & PR Notification** — Read `references/04-review-and-finish.md`.
+   - Run full non-interactive test/typecheck/lint suite (plus FE Visual Verification Gate if FE & browser available), run Pre-PR Hygiene Scan & Base-Branch Sync check, finalize `README.md` (with Execution Telemetry), delete `.ai-engineer/<slug>/`, notify user, and ask: **1. Push & create PR (Recommended)** / **2. Merge locally** / **3. Keep branch as-is** (offering optional squash if commits are noisy).

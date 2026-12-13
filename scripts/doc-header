@@ -18,6 +18,7 @@ timestamp="$(date "+%Y-%m-%d %H:%M")"
 
 printf '> **JIRA:** %s\n' "$jira_title"
 printf '> **Owner:** %s <%s>\n' "$owner_name" "$owner_email"
+# shellcheck disable=SC2016
 printf '> **Branch:** `%s`\n' "$branch_name"
 if [ -n "$extra_line" ]; then
   printf '> %s\n' "$extra_line"

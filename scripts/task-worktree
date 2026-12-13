@@ -5,6 +5,7 @@
 #   task-worktree create    PLAN_FILE TASK_NUMBER [BASE_REF] [--copy REL_PATH]... [--no-env]
 #   task-worktree integrate PLAN_FILE TASK_NUMBER [BASE_REF]
 #   task-worktree cleanup   PLAN_FILE (TASK_NUMBER... | --all)
+#   task-worktree abort     (PLAN_FILE | --slug SLUG) [--remove-scratch]
 #   task-worktree list      PLAN_FILE
 set -euo pipefail
 
@@ -14,6 +15,7 @@ usage:
   task-worktree create    PLAN_FILE TASK_NUMBER [BASE_REF] [--copy REL_PATH]... [--no-env]
   task-worktree integrate PLAN_FILE TASK_NUMBER [BASE_REF]
   task-worktree cleanup   PLAN_FILE (TASK_NUMBER... | --all)
+  task-worktree abort     (PLAN_FILE | --slug SLUG) [--remove-scratch]
   task-worktree list      PLAN_FILE
 EOF
   exit 2
@@ -21,16 +23,26 @@ EOF
 
 [ $# -ge 2 ] || usage
 cmd=$1
-plan=$2
-shift 2
-
-[ -f "$plan" ] || { echo "no such plan file: $plan" >&2; exit 2; }
+shift
 
 script_dir=$(cd "$(dirname "$0")" && pwd)
-scratch_dir=$("${BASH:-bash}" "$script_dir/ai-workspace" "$plan")
-slug=$(basename "$scratch_dir")
-wt_base="$scratch_dir/worktrees"
 repo_root=$(CDPATH='' cd -- "$(git rev-parse --show-toplevel)" && pwd -P)
+
+if [ "$cmd" = "abort" ] && [ "$1" = "--slug" ]; then
+  [ $# -ge 2 ] || usage
+  slug=$2
+  shift 2
+  [[ "$slug" =~ ^[a-z0-9][a-z0-9-]*$ ]] || { echo "invalid slug: $slug" >&2; exit 2; }
+  scratch_dir="$repo_root/.ai-engineer/$slug"
+else
+  plan=$1
+  shift
+  [ -f "$plan" ] || { echo "no such plan file: $plan" >&2; exit 2; }
+  scratch_dir=$("${BASH:-bash}" "$script_dir/ai-workspace" "$plan")
+  slug=$(basename "$scratch_dir")
+fi
+
+wt_base="$scratch_dir/worktrees"
 
 validate_task_num() {
   local num=$1
@@ -317,6 +329,48 @@ case "$cmd" in
     fi
 
     echo "cleaned ${removed_wt} worktree(s) and ${removed_br} branch(es) for ${slug}"
+    ;;
+
+  abort)
+    remove_scratch=0
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --remove-scratch)
+          remove_scratch=1
+          shift
+          ;;
+        *)
+          usage
+          ;;
+      esac
+    done
+
+    removed_wt=0
+    removed_br=0
+    if [ -d "$wt_base" ]; then
+      for d in "$wt_base"/task-*; do
+        [ -e "$d" ] || continue
+        git worktree remove --force "$d" >/dev/null 2>&1 || rm -rf "$d"
+        removed_wt=$((removed_wt + 1))
+      done
+      rm -f "$wt_base"/.task-*.copied "$wt_base"/.task-*.base
+      rmdir "$wt_base" 2>/dev/null || true
+    fi
+    git worktree prune >/dev/null 2>&1 || true
+
+    while IFS= read -r br; do
+      [ -n "$br" ] || continue
+      git branch -D "$br" >/dev/null
+      removed_br=$((removed_br + 1))
+    done < <(git for-each-ref --format='%(refname:short)' "refs/heads/ai-eng/${slug}-task-*")
+
+    scratch_note="kept"
+    if [ "$remove_scratch" -eq 1 ] && [ -d "$scratch_dir" ]; then
+      rm -rf "$scratch_dir"
+      scratch_note="removed"
+    fi
+
+    echo "aborted ${slug}: removed ${removed_wt} worktree(s), ${removed_br} branch(es), scratch ${scratch_note}"
     ;;
 
   list)

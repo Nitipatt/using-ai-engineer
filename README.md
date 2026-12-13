@@ -75,12 +75,12 @@ Most AI agents jump immediately to writing code when prompted, causing:
 └──────────────────────────┬─────────────────────────────┘
                            ▼
 ┌────────────────────────────────────────────────────────┐
-│ Phase 6: Final Verification, Cleanup & PR Handoff      │
+│ Phase 6: Final Verification, Hygiene & PR Handoff      │
 │ • Run full non-interactive test/typecheck/lint suite   │
-│ • FE Visual & Browser Verification Gate (if UI)        │
-│ • Finalize README.md & PR description                  │
+│ • FE Visual Gate (if UI) + Pre-PR Hygiene & Base Sync  │
+│ • Finalize README.md (with Telemetry) & PR description │
 │ • Delete scratch directory (.ai-engineer/<slug>/)      │
-│ • User prompt: Push & PR / Merge / Keep branch         │
+│ • User prompt: Push & PR (opt. squash) / Merge / Keep  │
 └────────────────────────────────────────────────────────┘
 ```
 
@@ -225,13 +225,17 @@ using-ai-engineer/
 │   ├── builder-check-prompt.md       # Self-audit prompt before finalizing specs
 │   ├── implementer-prompt.md         # Subagent prompt for individual TDD tasks
 │   └── code-reviewer-prompt.md       # Senior staff code review subagent prompt
-└── scripts/
-    ├── ai-workspace                  # Initializes scratchpad in .ai-engineer/<slug>/
-    ├── doc-header                    # Prepends author & branch metadata to markdown
-    ├── plan-check                    # Validates DAG wave ordering & disjoint file ownership
-    ├── review-package                # Bundles git diff, spec, and plan for review
-    ├── task-brief                    # Extracts isolated task brief for implementers
-    └── task-worktree                 # Creates (with env/cache hints), integrates & cleans worktrees
+├── scripts/
+│   ├── ai-workspace                  # Initializes scratchpad in .ai-engineer/<slug>/
+│   ├── doc-header                    # Prepends author & branch metadata to markdown
+│   ├── plan-check                    # Validates DAG wave ordering & disjoint file ownership
+│   ├── review-package                # Bundles filtered git diff, spec, and plan for review
+│   ├── task-brief                    # Extracts isolated task brief for implementers
+│   └── task-worktree                 # Creates (env/cache hints), integrates, cleans & aborts worktrees
+├── tests/
+│   └── test-scripts.sh               # Automated E2E test suite for all helper scripts
+└── .github/workflows/
+    └── ci.yml                        # Cross-platform CI (Ubuntu + macOS) running shellcheck & tests
 ```
 
 ---
@@ -244,8 +248,18 @@ using-ai-engineer/
 | `scripts/doc-header "<DIR>" "<BRANCH>" "[EXTRA]"` | Generates git metadata header block for all `docs/` files |
 | `scripts/plan-check <plan.md>` | Validates DAG wave ordering, acyclic dependencies, and disjoint file ownership per wave |
 | `scripts/task-brief <plan.md> <task_num>` | Generates a standalone task brief for implementer subagents |
-| `scripts/task-worktree <cmd> <plan.md> ...` | Manages isolated per-task git worktrees (`create` with env/cache hints, `integrate`, `cleanup`, `list`) |
+| `scripts/task-worktree <cmd> <plan.md> ...` | Manages isolated per-task git worktrees (`create` with env/cache hints, `integrate`, `cleanup`, `abort`, `list`) |
 | `scripts/review-package [--include-generated] <plan.md> <base> <head> [out]` | Packages filtered git diffs (excluding lockfiles/generated noise by default) and prints reviewed file & diff-line counts |
+
+---
+
+## Testing Helper Scripts
+
+Run the automated script test suite locally (also enforced via GitHub Actions on Ubuntu and macOS):
+
+```bash
+bash tests/test-scripts.sh
+```
 
 ---
 

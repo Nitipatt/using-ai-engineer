@@ -16,7 +16,7 @@ Subagent (general-purpose):
     - UI Design (if FE): [UI_DESIGN_FILE]
     - Implementation Plan: [PLAN_FILE] *(provides Global Constraints & Review Focus; omit if Express Track)*
     - Task Brief(s) (if per-task or wave review): [BRIEF_FILES]
-    - Implementer Report(s) (if per-task review): [REPORT_FILES] *(original + any fix reports)*
+    - Implementer Report(s) (if per-task or wave review): [REPORT_FILES] *(original + any fix reports)*
     - Prior Findings to Verify (if fix re-review): [PRIOR_FINDINGS | None]
     - Decisions & Rulings Log: [DECISIONS_FILE]
     - Diff Package (`[BASE_SHA]..[HEAD_SHA]`): [DIFF_FILE] *(plus prior diff file(s) if scoped fix re-review)*
@@ -25,7 +25,7 @@ Subagent (general-purpose):
     ## 2. Review Criteria (Focus strictly on your assigned Review Lens if a single lens is set)
     1. **Spec & Plan Compliance:** Every requirement implemented; zero unrequested extras (YAGNI); UI state matrix and craft rules respected (if FE); defense-in-depth verified (if Bugfix).
     2. **Code Quality, Security & Surgical Scope:** Clean separation of concerns, proper error handling, concurrency/security safety, type safety, no unrelated file churn or dead code, and (for per-task/wave reviews) all diffed files stay strictly within the brief(s)' declared `Files` boundary.
-    3. **TDD & Test Integrity:** Tests assert real behavior (not mock tautologies), edge cases and Review Focus inputs are covered, test output is pristine.
+    3. **TDD & Test Integrity:** Confirm genuine `RED` failure evidence (missing symbol or behavioral assertion — not syntax/config crash), reject mocked units-under-test or mock-only `toHaveBeenCalled()` tautologies (flag as `Important`, or `Critical` if core behavior is untested), confirm edge cases and Review Focus inputs assert real outcomes, and verify pristine test output.
     4. **Reasonable User Expectation:** Where the spec is silent, grade bugs by their actual impact on a user or caller.
 
     ## 3. Severity Calibration

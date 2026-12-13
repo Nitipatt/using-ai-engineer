@@ -92,17 +92,24 @@ Run the project's complete non-interactive `Full Test Cmd`, `Typecheck / Build C
 - **Frontend Visual Verification Gate:** If `ui-design.md` exists and a browser or Chrome DevTools MCP tool is available, complete the **Visual & Browser Verification Gate** in `references/02-fe-design-craft.md` Section 5 (desktop + mobile layout, zero console errors, interactive state matrix) and record the result in `progress.md` and `README.md`.
 - If any test, typecheck, lint, or visual check fails, investigate root cause (`references/05-root-cause-debugging.md`) and fix via TDD before proceeding.
 
-### Step 6.2: Finalize `docs/[JIRA-XXX] - <Feature>/README.md` & Clean Scratch
-1. Update `docs/[JIRA-XXX] - <Feature>/README.md`:
+### Step 6.2: Pre-PR Hygiene Gate & Base-Branch Sync
+Before finalizing docs or pushing, resolve `MERGE_BASE=$(git merge-base <base-branch> HEAD)` (needed even if Phase 5 was skipped or after compaction):
+1. **Diff & Workspace Hygiene Scan:** Inspect `git diff "$MERGE_BASE"..HEAD` and `git status --short` for leftover debug output (`console.log`, `debugger`, `print(`, `dbg!`), hardcoded secrets/API keys/tokens, unintentional `TODO`/`FIXME` stubs, or stray untracked files. Clean any found via surgical commit and re-run Step 6.1 verification.
+2. **Base-Branch Drift Check:** If an `origin` remote exists, run `git fetch origin <base-branch>` and check `git rev-list --count HEAD..origin/<base-branch>`. If the branch is behind `origin/<base-branch>`, report how many commits behind it is and offer to rebase or merge `origin/<base-branch>` (re-running Step 6.1 tests afterward) before opening the PR so the PR opens conflict-free.
+3. **Commit History Check:** Count branch commits (`git rev-list --count "$MERGE_BASE"..HEAD`). Note whether noisy review/fix commits accumulated (e.g., `6+` commits) so you can offer an optional clean squash in Step 6.4 (never rewrite history silently without user approval).
+
+### Step 6.3: Finalize `docs/[JIRA-XXX] - <Feature>/README.md` & Clean Scratch
+1. Update `docs/[JIRA-XXX] - <Feature>/progress.md` with Phase 5 counts in `## Execution Telemetry`.
+2. Update `docs/[JIRA-XXX] - <Feature>/README.md`:
    - Set `Status: Ready for PR`.
-   - Record final commit range, test suite output summary, total review rounds completed (`round-1.md` .. `round-N.md`), and any deferred accepted findings.
+   - Record final commit range, test/visual verification summary, total review rounds completed (`round-1.md` .. `round-N.md`), any deferred accepted findings, and copy the factual `## Execution Telemetry` block from `progress.md`.
    - Include a ready-to-use **Pull Request Title & Description** block (`feat(<JIRA-XXX>): <Feature Name>` or `fix(<JIRA-XXX>): <Bug Title>`, summary, links to `spec.md`/`plan.md` or `brief.md`, `root-cause.md`/`ui-design.md` if present, `reviews/`, and test/visual verification evidence).
-2. Commit the finalized documentation in `docs/[JIRA-XXX] - <Feature>/`.
-3. Remove the temporary git-ignored scratch folder `.ai-engineer/<slug>/` (`rm -rf`). Never delete `docs/[JIRA-XXX] - <Feature>/`.
+3. Commit the finalized documentation in `docs/[JIRA-XXX] - <Feature>/`.
+4. Remove the temporary git-ignored scratch folder `.ai-engineer/<slug>/` (`rm -rf`). Never delete `docs/[JIRA-XXX] - <Feature>/`.
 
-### Step 6.3: Notify User & Ask Integration Action
-Present a concise completion summary (JIRA folder path, tasks completed, review rounds passed, test suite result) and ask the user how to finish the branch (3 choices + 1 `(Recommended)` + custom text):
+### Step 6.4: Notify User & Ask Integration Action
+Present a concise completion summary (JIRA folder path, tasks completed, Execution Telemetry summary, review rounds passed, test/visual verification result, base-branch sync status, and commit count) and ask the user how to finish the branch (3 choices + 1 `(Recommended)` + custom text):
 
-1. **Push branch & create Pull Request `(Recommended)`** — Runs `git push -u origin <branch>` and creates the PR using the title/body from `docs/[JIRA-XXX] - <Feature>/README.md`.
+1. **Push branch & create Pull Request `(Recommended)`** — Runs `git push -u origin <branch>` and creates the PR using the title/body from `docs/[JIRA-XXX] - <Feature>/README.md`. *(If behind `origin/<base-branch>` or if `6+` noisy fix commits exist, mention that the user can reply with `rebase` and/or `squash` in free text; if requested, perform rebase/squash, re-run Step 6.1 tests, refresh the commit range in `README.md`, then push.)*
 2. **Merge locally into `<base-branch>`** — Checks out `<base-branch>`, merges `<branch>`, runs tests on merged result, and cleans up worktree/branch.
 3. **Keep branch / worktree as-is** — Preserves current branch and worktree for manual inspection.
