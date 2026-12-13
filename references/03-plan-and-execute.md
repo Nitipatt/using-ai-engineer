@@ -171,6 +171,9 @@ Always pass **absolute paths** for `[BRIEF_FILE]`, `[REPORT_FILE]`, `[PLAN_FILE]
 - Fix any valid finding whose severity is NOT in `decisions.md`'s Accepted Severities (i.e., fix `Critical` & `Important` when only `Minor` is accepted; **always** fix `Critical` bugs/failing tests even if Phase 5 Review Loop is `OFF`).
 - Cap per-task fix loops at **3 rounds**; if unresolved after Round 3, stop and escalate or log an explicit `Ruling:` in `decisions.md`.
 - **Wave-Level Combined Review Option (Mechanical Parallel Waves Only):** When a parallel wave batch consists *exclusively* of small, mechanical, single-concern tasks (1–2 files each, complete specs, pristine TDD reports — touching ZERO security, auth, payments, concurrency, data-migration, or multi-file state logic) **AND** Phase 5 Review Loop is `ON`, the controller MAY replace `K` per-task reviewers with **one combined Wave-Batch review** instead: record `BATCH_BASE=$(git rev-parse HEAD)`, integrate/commit all batch tasks onto `HEAD` (cleaning up Mode A temp worktrees first), generate `$SCRATCH/wave-<W>-batch-<B>-review.diff` over `$BATCH_BASE..HEAD`, and dispatch 1 read-only reviewer passing all batch `task-N-brief.md` and `task-N-report.md` files. If unaccepted findings are returned, fix them on `HEAD` (1 fix subagent, or parallel disjoint Mode B fixes) and re-review `$FIX_BASE..HEAD` before the Wave Verification Gate. Never skip review completely.
+- **Scope-Explosion & Stall/Timeout Guards:**
+  - **Scope Explosion:** Inspect `scripts/review-package` stdout (`reviewed file(s)` and `changed diff line(s)`). If a single task unexpectedly exceeds **400 changed diff lines** or modifies files outside its brief, do NOT rubber-stamp it — strip unrequested extras (YAGNI) or split the task using the Mid-Flight Re-Plan Protocol below.
+  - **Stall / Timeout:** Monitor active subagents in bounded stretches (never poll in tight loops; never wait indefinitely). If a subagent stalls with no progress (e.g., ~10 minutes) or hangs on an interactive command: inspect its live state/log, terminate it, clean up its worktree (`task-worktree cleanup "<plan>" N`), diagnose root cause (never blindly re-dispatch the identical prompt), and fix the command/context or split the task before re-dispatching.
 
 Execute waves in ascending order (`Wave 1`, `Wave 2`, ..., `Wave W`; unless downstream tasks unlock early under Mode A Step 5 Dynamic DAG Ready-Queue). Within each wave:
 
@@ -261,7 +264,14 @@ Execute waves in ascending order (`Wave 1`, `Wave 2`, ..., `Wave W`; unless down
   - **Mode B Fallbacks / Conflicts:** <count or None>
   ```
 
-#### 4. Emergency Abort / Mid-Wave Teardown
+#### 4. Mid-Flight Re-Plan Protocol (Safe `plan.md` Updates Mid-Phase 4)
+When codebase discoveries invalidate upcoming `pending` tasks or require splitting an oversized task:
+1. **Drain Active Wave / Batch First:** Let in-flight tasks finish and integrate (or cleanly abort the affected task) — never edit `plan.md` underneath running subagents.
+2. **Edit ONLY `pending` Tasks & Future Waves:** Never modify, renumber, or delete tasks already marked `complete` in `progress.md`. Update only `pending` task bodies, append new task IDs (`N+1, ...`), and update future rows of `## Execution Waves`.
+3. **Re-Validate DAG:** Run `bash <skill-dir>/scripts/plan-check "docs/[JIRA-XXX] - <Feature>/plan.md"` and require `PLAN CHECK: PASS` before dispatching any re-planned wave.
+4. **Log Ruling & Sync Ledger:** Record `Ruling: Re-planned pending tasks <X..Y> — <why> — <cost if wrong>` in `decisions.md`, sync `progress.md` rows for added/modified `pending` tasks, and resume from the next incomplete wave. *(If the change alters user-visible behavior or scope in `spec.md`, pause and confirm with the user first.)*
+
+#### 5. Emergency Abort / Mid-Wave Teardown
 If the user cancels or aborts a task mid-wave (e.g., cancelled ticket or requirement pivot), cleanly remove all temporary wave worktrees and branches in one command:
 ```bash
 bash <skill-dir>/scripts/task-worktree abort "docs/[JIRA-XXX] - <Feature>/plan.md" --remove-scratch
@@ -286,3 +296,4 @@ bash <skill-dir>/scripts/task-worktree abort --slug "<slug>" --remove-scratch
 | *"I'll visually eyeball the 10-task wave plan instead of running `scripts/plan-check`."* | **Silent DAG/overlap bugs.** Always run `bash <skill-dir>/scripts/plan-check "<plan>"` before the Execution Gate. |
 | *"Context compacted — I'll restart Phase 4 from Task 1 to be safe."* | **Wasteful rework.** Always run the Phase 4 Resume Check (`progress.md` + `task-worktree list` + `git log`) and never re-dispatch `complete` tasks. |
 | *"Just run `vitest` or `npm test` — it's probably fine."* | **Wave hang hazard.** Watch-mode commands hang parallel subagents indefinitely. Always use the non-interactive commands recorded in `decisions.md` (`CI=true`, `vitest run`, `jest --watchAll=false`). |
+| *"Task 4 grew to 650 lines or stalled for 15 minutes — let it keep grinding."* | **Scope explosion / stall.** Stop oversized (`>400` lines) or hung subagents, clean up their worktree, diagnose root cause, and split via the Mid-Flight Re-Plan Protocol (editing only `pending` tasks + re-running `plan-check`). |

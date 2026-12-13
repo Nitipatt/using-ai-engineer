@@ -233,7 +233,10 @@ using-ai-engineer/
 │   ├── task-brief                    # Extracts isolated task brief for implementers
 │   └── task-worktree                 # Creates (env/cache hints), integrates, cleans & aborts worktrees
 ├── tests/
-│   └── test-scripts.sh               # Automated E2E test suite for all helper scripts
+│   └── test-scripts.sh               # Automated E2E + shellcheck + reference integrity tests
+├── evals/
+│   ├── README.md                     # Behavioral compliance eval guide & scoring rubric
+│   └── scenarios/                    # 5 pressure scenarios testing gates, waves, TDD & resume
 └── .github/workflows/
     └── ci.yml                        # Cross-platform CI (Ubuntu + macOS) running shellcheck & tests
 ```
@@ -253,13 +256,15 @@ using-ai-engineer/
 
 ---
 
-## Testing Helper Scripts
+## Testing Helper Scripts & Behavioral Evals
 
-Run the automated script test suite locally (also enforced via GitHub Actions on Ubuntu and macOS):
+Run the automated script & reference integrity suite locally (also enforced via GitHub Actions on Ubuntu and macOS):
 
 ```bash
 bash tests/test-scripts.sh
 ```
+
+After editing `SKILL.md`, `references/`, or `prompts/`, run the 5 read-only behavioral compliance scenarios in [`evals/README.md`](./evals/README.md) (`evals/scenarios/01..05`) with fresh subagents to verify no hard-gate, TDD, or parallel-wave regressions were introduced.
 
 ---
 

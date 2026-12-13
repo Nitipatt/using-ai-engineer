@@ -325,4 +325,48 @@ rm "$WT_PLAN"
 AB_SLUG=$(bash "$SCRIPTS_DIR/task-worktree" abort --slug "jira-200-parallel" --remove-scratch)
 assert_contains "$AB_SLUG" "removed 1 worktree(s), 1 branch(es), scratch removed" "abort --slug works after plan file deletion"
 
+echo "=== 7. Skill & Eval Integrity Checks ==="
+cd "$REPO_ROOT"
+# Verify every scripts/<name> referenced in SKILL.md and references/ exists
+while IFS= read -r ref; do
+  [ -n "$ref" ] || continue
+  if [ -x "$REPO_ROOT/$ref" ]; then
+    pass "referenced script exists & executable: $ref"
+  else
+    fail "missing or non-executable referenced script: $ref"
+  fi
+done < <(grep -RhoE 'scripts/[a-z0-9-]+' SKILL.md references/ | sort -u)
+
+# Verify every references/*.md and prompts/*.md referenced in SKILL.md exists
+while IFS= read -r ref; do
+  [ -n "$ref" ] || continue
+  if [ -f "$REPO_ROOT/$ref" ]; then
+    pass "referenced doc exists: $ref"
+  else
+    fail "missing referenced doc in SKILL.md: $ref"
+  fi
+done < <(grep -Eo '(references|prompts)/[a-z0-9-]+\.md' SKILL.md | sort -u)
+
+# Verify eval suite files and required sections
+if [ -f "$REPO_ROOT/evals/README.md" ]; then
+  pass "evals/README.md exists"
+else
+  fail "missing evals/README.md"
+fi
+
+eval_count=0
+for ef in "$REPO_ROOT"/evals/scenarios/*.md; do
+  [ -f "$ef" ] || continue
+  eval_count=$((eval_count + 1))
+  ef_content=$(cat "$ef")
+  assert_contains "$ef_content" "## Subagent Prompt" "$(basename "$ef") has Subagent Prompt"
+  assert_contains "$ef_content" "## Pass Criteria" "$(basename "$ef") has Pass Criteria"
+  assert_contains "$ef_content" "## Fail Triggers" "$(basename "$ef") has Fail Triggers"
+done
+if [ "$eval_count" -ge 5 ]; then
+  pass "evals/scenarios has ${eval_count} scenario files"
+else
+  fail "expected >= 5 eval scenarios, found ${eval_count}"
+fi
+
 echo "=== SUMMARY: ${PASS_COUNT} passed, ${FAIL_COUNT} failed ==="
