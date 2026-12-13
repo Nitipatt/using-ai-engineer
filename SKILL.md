@@ -13,7 +13,7 @@ End-to-end engineering workflow: clarify requirements and working process, inves
 
 ## Supersede Rule (Self-Contained Orchestrator)
 
-When `using-ai-engineer` is active, it **supersedes and replaces** `brainstorming`, `grilling`, `writing-plans`, `subagent-driven-development`, `executing-plans`, `requesting-code-review`, `receiving-code-review`, `systematic-debugging`, `test-driven-development`, `using-git-worktrees`, `finishing-a-development-branch`, `impeccable`, `karpathy-guidelines`, and `ultracave`.
+When `using-ai-engineer` is active, it **supersedes and replaces** `brainstorming`, `grilling`, `writing-plans`, `subagent-driven-development`, `dispatching-parallel-agents`, `executing-plans`, `requesting-code-review`, `receiving-code-review`, `systematic-debugging`, `test-driven-development`, `using-git-worktrees`, `finishing-a-development-branch`, `impeccable`, `karpathy-guidelines`, and `ultracave`.
 
 - **Do NOT invoke those skills via the `skill` tool.** Everything needed lives in this skill's `references/`, `prompts/`, and `scripts/`.
 - **Do NOT mention skill names or internal workflow names to the user.**
@@ -48,7 +48,7 @@ docs/[JIRA-235] - Add login page/
 ├── spec.md                # Functional requirements, goals/non-goals, global constraints
 ├── root-cause.md          # (Bugfix tasks ONLY) Symptom, backward trace, hypothesis, defense-in-depth
 ├── ui-design.md           # (Frontend/UI tasks ONLY) Surface mode, visual tokens, interactive states, a11y
-├── plan.md                # Bite-sized TDD tasks (Task 1..N), file boundaries, interfaces
+├── plan.md                # Bite-sized TDD tasks (Task 1..N), dependency waves, file boundaries, interfaces
 ├── progress.md            # Live execution ledger: task status, BASE..HEAD SHAs, TDD RED->GREEN evidence
 └── reviews/
     ├── round-1.md         # Review findings + Resolution Table (Fixed SHA / Skipped-Accepted / Rejected)
@@ -72,10 +72,10 @@ Load the matching reference file before executing each phase:
    - **If Frontend/UI:** Read `references/02-fe-design-craft.md` and write `ui-design.md`.
    - Write `spec.md`, run builder check (`prompts/builder-check-prompt.md`), and pause for user approval (unless `skip` was used).
 3. **Phase 3: Implementation Plan & Execution Gate** — Read `references/03-plan-and-execute.md`.
-   - Write bite-sized TDD tasks to `plan.md` and initialize `progress.md`.
-   - **MANDATORY PAUSE:** Ask user to select **1. Subagent-driven**, **2. Inline / Native**, or **3. Pause at plan**, with `(Recommended)` reasoning.
+   - Write bite-sized TDD tasks with an explicit dependency graph and parallel execution waves to `plan.md`, and initialize `progress.md`.
+   - **MANDATORY PAUSE:** Ask user to select **1. Subagent-driven**, **2. Inline / Native**, or **3. Pause at plan**, with `(Recommended)` reasoning (including wave count and max parallelism).
 4. **Phase 4: TDD Implementation** — Read `references/03-plan-and-execute.md` (and `references/05-root-cause-debugging.md` on any unexpected failure).
-   - Execute tasks via Subagent (`prompts/implementer-prompt.md`) or Inline, enforcing TDD (`RED` -> `GREEN` -> `REFACTOR`), root-cause debugging on failures, surgical edits, and `progress.md` updates.
+   - Execute tasks via Subagent (`prompts/implementer-prompt.md`) — **dispatching unrelated tasks concurrently in parallel waves with safe workspace/commit isolation and parallel per-task reviews** — or Inline, enforcing TDD (`RED` -> `GREEN` -> `REFACTOR`), root-cause debugging on failures, surgical edits, and `progress.md` updates.
 5. **Phase 5: Severity-Gated Review & Fix Loop** — Read `references/04-review-and-finish.md` & `references/05-root-cause-debugging.md`.
    - If Review Loop is ON: run Round `N` (`1..5`), save `reviews/round-N.md` with Resolution Table, investigate root cause + auto-fix via TDD ONLY if unaccepted severities exist.
 6. **Phase 6: Verification, Cleanup & PR Notification** — Read `references/04-review-and-finish.md`.

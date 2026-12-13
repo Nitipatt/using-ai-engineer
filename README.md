@@ -50,16 +50,18 @@ Most AI agents jump immediately to writing code when prompted, causing:
                            ▼
 ┌────────────────────────────────────────────────────────┐
 │ Phase 3: Bite-Sized TDD Plan & Execution Gate          │
-│ • Write plan.md & initialize progress.md               │
+│ • Write plan.md (with parallel waves) & progress.md    │
 │ • Pause for user execution choice:                     │
-│   1. Subagent-driven  2. Inline/Native  3. Pause       │
+│   1. Subagent-driven (parallel)  2. Inline  3. Pause   │
 └──────────────────────────┬─────────────────────────────┘
                            ▼
 ┌────────────────────────────────────────────────────────┐
-│ Phase 4: Strict TDD Implementation                     │
+│ Phase 4: Strict TDD Implementation (Wave-Parallel)     │
+│ • Dispatch independent tasks in parallel waves         │
 │ • RED: Write failing test, verify it fails             │
 │ • GREEN: Minimal code to pass                          │
 │ • REFACTOR: Clean up without changing behavior         │
+│ • Parallel per-task reviews + wave integration gate    │
 │ • Update progress.md ledger with commit SHAs           │
 └──────────────────────────┬─────────────────────────────┘
                            ▼
@@ -92,7 +94,7 @@ docs/[JIRA-235] - Add login page/
 ├── spec.md             # Functional requirements, goals, non-goals, constraints
 ├── root-cause.md       # (Bugfix only) Symptom trace, hypothesis, verification proof
 ├── ui-design.md        # (UI tasks only) Design tokens, interactive states, a11y
-├── plan.md             # Bite-sized TDD tasks with explicit file boundaries
+├── plan.md             # Bite-sized TDD tasks with dependency waves & file boundaries
 ├── progress.md         # Live execution ledger with commit SHAs and RED->GREEN logs
 └── reviews/
     ├── round-1.md      # Review findings and resolution table
@@ -223,7 +225,8 @@ using-ai-engineer/
     ├── ai-workspace                  # Initializes scratchpad in .ai-engineer/<slug>/
     ├── doc-header                    # Prepends author & branch metadata to markdown
     ├── review-package                # Bundles git diff, spec, and plan for review
-    └── task-brief                    # Extracts isolated task brief for implementers
+    ├── task-brief                    # Extracts isolated task brief for implementers
+    └── task-worktree                 # Creates, integrates & cleans per-task worktrees
 ```
 
 ---
@@ -235,6 +238,7 @@ using-ai-engineer/
 | `scripts/ai-workspace <plan.md>` | Prepares `.ai-engineer/<slug>/` scratch directory and git-ignores it |
 | `scripts/doc-header "<DIR>" "<BRANCH>" "[EXTRA]"` | Generates git metadata header block for all `docs/` files |
 | `scripts/task-brief <plan.md> <task_num>` | Generates a standalone task brief for implementer subagents |
+| `scripts/task-worktree <cmd> <plan.md> ...` | Manages isolated per-task git worktrees (`create`/`integrate`/`cleanup`/`list`) for parallel waves |
 | `scripts/review-package <plan.md> [base_sha] [head_sha]` | Packages git diffs and specs into a single context for reviewers |
 
 ---

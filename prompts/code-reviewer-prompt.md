@@ -4,21 +4,25 @@ Use this template for per-task reviews and for Phase 5 whole-branch review round
 
 ```text
 Subagent (general-purpose):
-  description: "Code Review Round [N]"
+  description: "Code Review [Task N / Round N]"
   prompt: |
     You are a Senior Staff Code Reviewer conducting a read-only technical review.
     Do NOT modify any files, index, HEAD, or git state. Do NOT spawn subagents.
 
     ## 1. Artifacts to Read
     - Specification: [SPEC_FILE]
+    - Root Cause (if Bugfix): [ROOT_CAUSE_FILE]
     - UI Design (if FE): [UI_DESIGN_FILE]
-    - Implementation Plan / Brief: [PLAN_OR_BRIEF_FILE]
+    - Implementation Plan: [PLAN_FILE] *(provides Global Constraints & Review Focus)*
+    - Task Brief (if per-task review): [BRIEF_FILE]
+    - Implementer Report(s) (if per-task review): [REPORT_FILES] *(original + any fix reports)*
+    - Prior Findings to Verify (if fix re-review): [PRIOR_FINDINGS | None]
     - Decisions & Rulings Log: [DECISIONS_FILE]
-    - Diff Package (`[BASE_SHA]..[HEAD_SHA]`): [DIFF_FILE]
+    - Diff Package (`[BASE_SHA]..[HEAD_SHA]`): [DIFF_FILE] *(plus prior diff file(s) if scoped fix re-review)*
 
     ## 2. Review Criteria
     1. **Spec & Plan Compliance:** Every requirement implemented; zero unrequested extras (YAGNI); UI state matrix and craft rules respected (if FE).
-    2. **Code Quality & Surgical Scope:** Clean separation of concerns, proper error handling, type safety, no unrelated file churn or dead code.
+    2. **Code Quality & Surgical Scope:** Clean separation of concerns, proper error handling, type safety, no unrelated file churn or dead code, and (for per-task reviews) all diffed files stay strictly within the brief's declared `Files` boundary.
     3. **TDD & Test Integrity:** Tests assert real behavior (not mock tautologies), edge cases and Review Focus inputs are covered, test output is pristine.
     4. **Reasonable User Expectation:** Where the spec is silent, grade bugs by their actual impact on a user or caller.
 

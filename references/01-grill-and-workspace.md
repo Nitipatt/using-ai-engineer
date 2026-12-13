@@ -165,6 +165,7 @@ Create directory `docs/[JIRA-XXX] - <Feature>/` and write:
 ```
 
 ### Bugfix Check & Frontend / UI Check
+- **Parallel Read-Only Discovery:** Once Round 1 is answered and the workspace is initialized, independent read-only investigations (e.g., exploring separate codebase modules, inspecting incumbent UI tokens, or reading reference tests) may be dispatched as parallel read-only subagents to speed up Phase 2.
 - **If the task is a Bugfix / Defect / Regression:**
   - **REQUIRED:** Read `references/05-root-cause-debugging.md` NOW, complete Phases 1–3 (reproduce, backward call-stack trace, pattern analysis, single hypothesis verification), and create `docs/[JIRA-XXX] - <Feature>/root-cause.md` before `spec.md`.
 - **If the task touches Frontend UI, components, pages, styling, or UX flows:**

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Extract Task N from an implementation plan into a standalone scratch brief file.
+# Stops cleanly at the next Task heading OR any sibling/parent Markdown heading (e.g. `## Wave 2`).
 #
 # Usage: task-brief PLAN_FILE TASK_NUMBER [OUTFILE]
 set -euo pipefail
@@ -12,6 +13,7 @@ fi
 plan=$1
 n=$2
 [ -f "$plan" ] || { echo "no such plan file: $plan" >&2; exit 2; }
+[[ "$n" =~ ^[0-9]+$ ]] || { echo "invalid task number: $n" >&2; exit 2; }
 
 if [ $# -eq 3 ]; then
   out=$3
@@ -22,8 +24,15 @@ fi
 
 awk -v n="$n" '
   /^```/ { infence = !infence }
-  !infence && /^#+[ \t]+Task[ \t]+[0-9]+/ {
-    intask = ($0 ~ ("^#+[ \t]+Task[ \t]+" n "([^0-9]|$)"))
+  !infence && /^#+[ \t]+/ {
+    match($0, /^#+/)
+    level = RLENGTH
+    if ($0 ~ ("^#+[ \t]+Task[ \t]+" n "([^0-9]|$)")) {
+      intask = 1
+      task_level = level
+    } else if (intask && level <= task_level) {
+      intask = 0
+    }
   }
   intask { print }
 ' "$plan" > "$out"

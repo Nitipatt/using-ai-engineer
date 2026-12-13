@@ -1,0 +1,202 @@
+#!/usr/bin/env bash
+# Manage isolated per-task git worktrees for parallel Subagent-driven Execution waves.
+#
+# Usage:
+#   task-worktree create    PLAN_FILE TASK_NUMBER [BASE_REF]
+#   task-worktree integrate PLAN_FILE TASK_NUMBER [BASE_REF]
+#   task-worktree cleanup   PLAN_FILE (TASK_NUMBER... | --all)
+#   task-worktree list      PLAN_FILE
+set -euo pipefail
+
+usage() {
+  cat >&2 <<'EOF'
+usage:
+  task-worktree create    PLAN_FILE TASK_NUMBER [BASE_REF]
+  task-worktree integrate PLAN_FILE TASK_NUMBER [BASE_REF]
+  task-worktree cleanup   PLAN_FILE (TASK_NUMBER... | --all)
+  task-worktree list      PLAN_FILE
+EOF
+  exit 2
+}
+
+[ $# -ge 2 ] || usage
+cmd=$1
+plan=$2
+shift 2
+
+[ -f "$plan" ] || { echo "no such plan file: $plan" >&2; exit 2; }
+
+script_dir=$(cd "$(dirname "$0")" && pwd)
+scratch_dir=$("${BASH:-bash}" "$script_dir/ai-workspace" "$plan")
+slug=$(basename "$scratch_dir")
+wt_base="$scratch_dir/worktrees"
+
+validate_task_num() {
+  local num=$1
+  [[ "$num" =~ ^[0-9]+$ ]] || { echo "invalid task number: $num" >&2; exit 2; }
+}
+
+task_branch() {
+  printf 'ai-eng/%s-task-%s' "$slug" "$1"
+}
+
+task_path() {
+  printf '%s/task-%s' "$wt_base" "$1"
+}
+
+case "$cmd" in
+  create)
+    [ $# -ge 1 ] && [ $# -le 2 ] || usage
+    n=$1
+    base_ref=${2:-HEAD}
+    validate_task_num "$n"
+
+    base_sha=$(git rev-parse --verify --quiet "${base_ref}^{commit}") \
+      || { echo "bad BASE_REF: $base_ref" >&2; exit 2; }
+
+    wt_path=$(task_path "$n")
+    branch=$(task_branch "$n")
+
+    if [ -e "$wt_path" ]; then
+      echo "task ${n} worktree already exists at ${wt_path}; run 'task-worktree cleanup' first" >&2
+      exit 3
+    fi
+    if git show-ref --verify --quiet "refs/heads/${branch}"; then
+      echo "task ${n} branch already exists (${branch}); run 'task-worktree cleanup' first" >&2
+      exit 3
+    fi
+
+    mkdir -p "$wt_base"
+    git worktree add -b "$branch" "$wt_path" "$base_sha" >/dev/null 2>&1
+
+    abs_wt=$(CDPATH='' cd -- "$wt_path" && pwd -P)
+    echo "WORKTREE=${abs_wt}"
+    echo "BRANCH=${branch}"
+    echo "BASE=${base_sha}"
+    ;;
+
+  integrate)
+    [ $# -ge 1 ] && [ $# -le 2 ] || usage
+    n=$1
+    base_ref=${2:-}
+    validate_task_num "$n"
+
+    wt_path=$(task_path "$n")
+    branch=$(task_branch "$n")
+
+    if ! git show-ref --verify --quiet "refs/heads/${branch}"; then
+      echo "task ${n} branch not found: ${branch}" >&2
+      exit 3
+    fi
+
+    if [ -d "$wt_path" ]; then
+      dirty=$(git -C "$wt_path" status --porcelain)
+      if [ -n "$dirty" ]; then
+        echo "task ${n} worktree has uncommitted changes at ${wt_path}; commit or clean before integrating" >&2
+        exit 3
+      fi
+    fi
+
+    task_head=$(git rev-parse --verify --quiet "${branch}^{commit}")
+    if [ -n "$base_ref" ]; then
+      base_sha=$(git rev-parse --verify --quiet "${base_ref}^{commit}") \
+        || { echo "bad BASE_REF: $base_ref" >&2; exit 2; }
+    else
+      base_sha=$(git merge-base HEAD "$branch")
+    fi
+
+    git merge-base --is-ancestor "$base_sha" "$task_head" \
+      || { echo "task ${n} branch (${branch}) is not descended from BASE (${base_sha})" >&2; exit 3; }
+
+    commit_count=$(git rev-list --count "${base_sha}..${task_head}")
+    if [ "$commit_count" -eq 0 ]; then
+      echo "no commits to integrate on ${branch} above ${base_sha}" >&2
+      exit 3
+    fi
+
+    pre_head=$(git rev-parse HEAD)
+    if [ "$pre_head" = "$base_sha" ]; then
+      git merge --ff-only "$branch" >/dev/null
+    else
+      if ! git cherry-pick "${base_sha}..${task_head}" >/dev/null 2>&1; then
+        echo "merge conflict integrating task ${n} (${branch}) onto $(git rev-parse --short HEAD); resolve conflicts and run 'git cherry-pick --continue' or 'git cherry-pick --abort'" >&2
+        exit 4
+      fi
+    fi
+
+    post_head=$(git rev-parse HEAD)
+    echo "INTEGRATED_TASK=${n}"
+    echo "COMMITS=${commit_count}"
+    echo "RANGE=$(git rev-parse --short "$pre_head")..$(git rev-parse --short "$post_head")"
+    ;;
+
+  cleanup)
+    [ $# -ge 1 ] || usage
+    removed_wt=0
+    removed_br=0
+
+    if [ "$1" = "--all" ]; then
+      [ $# -eq 1 ] || usage
+      if [ -d "$wt_base" ]; then
+        for d in "$wt_base"/task-*; do
+          [ -e "$d" ] || continue
+          git worktree remove --force "$d" >/dev/null 2>&1 || rm -rf "$d"
+          removed_wt=$((removed_wt + 1))
+        done
+      fi
+      git worktree prune >/dev/null 2>&1 || true
+      if [ -d "$wt_base" ]; then
+        rmdir "$wt_base" 2>/dev/null || true
+      fi
+      while IFS= read -r br; do
+        [ -n "$br" ] || continue
+        git branch -D "$br" >/dev/null
+        removed_br=$((removed_br + 1))
+      done < <(git for-each-ref --format='%(refname:short)' "refs/heads/ai-eng/${slug}-task-*")
+    else
+      for n in "$@"; do
+        validate_task_num "$n"
+        wt_path=$(task_path "$n")
+        branch=$(task_branch "$n")
+        if [ -e "$wt_path" ]; then
+          git worktree remove --force "$wt_path" >/dev/null 2>&1 || rm -rf "$wt_path"
+          removed_wt=$((removed_wt + 1))
+        fi
+        if git show-ref --verify --quiet "refs/heads/${branch}"; then
+          git branch -D "$branch" >/dev/null
+          removed_br=$((removed_br + 1))
+        fi
+      done
+      git worktree prune >/dev/null 2>&1 || true
+      if [ -d "$wt_base" ]; then
+        rmdir "$wt_base" 2>/dev/null || true
+      fi
+    fi
+
+    echo "cleaned ${removed_wt} worktree(s) and ${removed_br} branch(es) for ${slug}"
+    ;;
+
+  list)
+    [ $# -eq 0 ] || usage
+    found=0
+    while IFS= read -r br; do
+      [ -n "$br" ] || continue
+      found=1
+      n=${br#"ai-eng/${slug}-task-"}
+      wt_path=$(task_path "$n")
+      sha=$(git rev-parse --short "$br")
+      if [ -d "$wt_path" ]; then
+        state="clean"
+        [ -z "$(git -C "$wt_path" status --porcelain)" ] || state="dirty"
+        echo "task-${n} | branch=${br} (${sha}) | worktree=${wt_path} [${state}]"
+      else
+        echo "task-${n} | branch=${br} (${sha}) | worktree=none"
+      fi
+    done < <(git for-each-ref --format='%(refname:short)' "refs/heads/ai-eng/${slug}-task-*")
+    [ "$found" -eq 1 ] || echo "no active task worktrees for ${slug}"
+    ;;
+
+  *)
+    usage
+    ;;
+esac

@@ -69,6 +69,7 @@ Check all valid findings in Round `N`:
      - Trace root cause backward to original trigger (never patch symptoms; stop & escalate if 3 fix attempts fail).
      - Write failing test reproducing the finding (`RED`).
      - Implement minimal surgical fix + defense-in-depth validation (`GREEN`).
+     - *(Parallelization rule)* If Subagent-driven Execution is active and Round `N` has 2+ unrelated unaccepted findings in strictly disjoint files/subsystems, dispatch parallel fix subagents using Phase 4's Parallel Wave Protocol (Mode A isolated worktrees preferred, Mode B deferred-commit fallback), integrate cleanly, then verify. Keep related/overlapping findings in one pass.
      - Run full test suite to verify zero regressions.
   2. Commit fixes: `git commit -m "fix(<JIRA-XXX>): address review round <N> findings"`.
   3. Update the `Fix Commit / Test Proof` column in `reviews/round-N.md` and append to `progress.md`.
