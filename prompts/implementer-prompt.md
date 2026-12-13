@@ -18,6 +18,7 @@ Subagent (general-purpose):
     Work from directory: [WORKDIR]
     Execution Wave / Isolation: [ISOLATED_WORKTREE (<TASK_BRANCH>) | SEQUENTIAL | PARALLEL_SHARED_WORKSPACE]
     Commit Mode: [COMMIT | DEFERRED]
+    Project Commands (Non-Interactive): [SCOPED_TEST_CMD | TYPECHECK_CMD | LINT_CMD from decisions.md]
     Runtime / Cache Environment: [CACHE_HINT | None]
     Review Findings to Fix (if fix round): [FINDINGS_LIST | None]
 
@@ -29,6 +30,7 @@ Subagent (general-purpose):
     - **Git & Commit Mode:**
       - If `Commit Mode` is `COMMIT`: stage ONLY the exact task files (`git add <file1> <file2> ...` — NEVER `git add -A` or `git add .`) and commit on your current branch referencing the JIRA ID (`feat(<JIRA-XXX>): ...` or `fix(<JIRA-XXX>): ...`).
       - If `Commit Mode` is `DEFERRED` (parallel shared workspace): DO NOT run any git mutating commands (`git add`, `git commit`, `git checkout`, `git reset`, `git stash`). Run ONLY the scoped test command(s) from `[BRIEF_FILE]` (ignore sibling uncommitted files when debugging; never run whole-repo tests/typechecks), and leave only your task files modified on disk for the controller to commit.
+    - **Non-Interactive Commands Only (No Watch Mode):** Never run interactive or watch-mode commands (e.g., bare `vitest`, `jest --watch`, `npm test` if it watches, `tsc -w`, dev servers, or interactive prompts). Always use the exact non-interactive commands from `Project Commands` / `[BRIEF_FILE]` (`CI=true`, `vitest run`, `jest --watchAll=false`, etc.) so execution always terminates cleanly.
     - **Runtime / Cache Environment:** If `Runtime / Cache Environment` above is not `None`, export or prefix your test/build commands with those variables so isolated worktrees reuse local tooling and build caches.
     - **Terse Output:** Keep your response compact, factual, and free of pleasantries or filler.
     - **No Subagents:** Do all work yourself. Never spawn subagents or reviewers.

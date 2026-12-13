@@ -68,14 +68,14 @@ Structure the task graph so unrelated tasks run concurrently in **Execution Wave
 // Exact test name and behavioral assertions
 ```
 - [ ] **Step 2 (Verify RED): Run test and confirm expected failure**
-Run: `<exact test command>`
+Run: `<exact non-interactive Scoped Test Cmd from decisions.md>`
 Expected: `FAIL` with `<expected missing symbol / assertion failure>`
 
 - [ ] **Step 3 (GREEN): Implement minimal production code**
 Implement `<exact signature>` in `exact/path/to/file.ext`.
 
 - [ ] **Step 4 (Verify GREEN): Run test and confirm pass**
-Run: `<exact test command>`
+Run: `<exact non-interactive Scoped Test Cmd from decisions.md>`
 Expected: `PASS` (0 errors, pristine output)
 
 - [ ] **Step 5 (REFACTOR & Commit): Clean up and commit**
@@ -156,8 +156,9 @@ Use deterministic per-task filenames inside `$SCRATCH` so parallel subagents nev
 - Task Brief: `$SCRATCH/task-<N>-brief.md`
 - Implementer Report: `$SCRATCH/task-<N>-report.md` (append fix rounds, or write `$SCRATCH/task-<N>-fix-<R>-report.md` so original `RED -> GREEN` evidence is never overwritten)
 - Review Diff Package: `$SCRATCH/task-<N>-review.diff` (and `$SCRATCH/task-<N>-fix-<R>.diff` for fix rounds; `$SCRATCH/wave-<W>-batch-<B>-review.diff` when using wave-level mechanical review)
+- Reviewer Report: `$SCRATCH/task-<N>-review-report.md` (and `$SCRATCH/task-<N>-fix-<R>-review-report.md`; `$SCRATCH/wave-<W>-batch-<B>-review-report.md` for wave-level review) — reviewers write full findings to disk and return only a compact 5–8 line verdict to keep controller context lean.
 
-Always pass **absolute paths** for `[BRIEF_FILE]`, `[REPORT_FILE]`, `[PLAN_FILE]`, and `[DIFF_FILE]` to subagents so isolated worktrees resolve them identically.
+Always pass **absolute paths** for `[BRIEF_FILE]`, `[REPORT_FILE]`, `[PLAN_FILE]`, `[DIFF_FILE]`, and `[REVIEW_REPORT_FILE]` to subagents (along with the non-interactive `Detected Project Commands` from `decisions.md`) so isolated worktrees resolve them identically without re-scanning manifests.
 
 #### 2. Execution Router (By Mode & Wave Shape)
 
@@ -167,7 +168,7 @@ Always pass **absolute paths** for `[BRIEF_FILE]`, `[REPORT_FILE]`, `[PLAN_FILE]
 - Cap per-task fix loops at **3 rounds**; if unresolved after Round 3, stop and escalate or log an explicit `Ruling:` in `decisions.md`.
 - **Wave-Level Combined Review Option (Mechanical Parallel Waves Only):** When a parallel wave batch consists *exclusively* of small, mechanical, single-concern tasks (1–2 files each, complete specs, pristine TDD reports — touching ZERO security, auth, payments, concurrency, data-migration, or multi-file state logic) **AND** Phase 5 Review Loop is `ON`, the controller MAY replace `K` per-task reviewers with **one combined Wave-Batch review** instead: record `BATCH_BASE=$(git rev-parse HEAD)`, integrate/commit all batch tasks onto `HEAD` (cleaning up Mode A temp worktrees first), generate `$SCRATCH/wave-<W>-batch-<B>-review.diff` over `$BATCH_BASE..HEAD`, and dispatch 1 read-only reviewer passing all batch `task-N-brief.md` and `task-N-report.md` files. If unaccepted findings are returned, fix them on `HEAD` (1 fix subagent, or parallel disjoint Mode B fixes) and re-review `$FIX_BASE..HEAD` before the Wave Verification Gate. Never skip review completely.
 
-Execute waves strictly in ascending order (`Wave 1`, `Wave 2`, ..., `Wave W`). Within each wave:
+Execute waves in ascending order (`Wave 1`, `Wave 2`, ..., `Wave W`; unless downstream tasks unlock early under Mode A Step 5 Dynamic DAG Ready-Queue). Within each wave:
 
 - **If Inline / Native:**
   - Extract each task brief via `bash <skill-dir>/scripts/task-brief "docs/[JIRA-XXX] - <Feature>/plan.md" N`, execute Steps 1–5 in strict `RED` -> `GREEN` -> `REFACTOR` order, commit exact task files, and update `progress.md` + `plan.md`.
@@ -214,6 +215,14 @@ Execute waves strictly in ascending order (`Wave 1`, `Wave 2`, ..., `Wave W`). W
          ```bash
          bash <skill-dir>/scripts/task-worktree cleanup "docs/[JIRA-XXX] - <Feature>/plan.md" --all
          ```
+    5. **Optional Dynamic DAG Ready-Queue (Mode A Only — Asymmetric 3+ Wave DAGs):**
+       When a deep DAG has uneven task durations (a slow straggler in Wave `W` would otherwise stall a Wave `W+1` task that does NOT depend on it) and the harness delivers per-subagent completions:
+       - As soon as task `T` passes its pipelined review, integrate `T` immediately onto the feature branch (`bash <skill-dir>/scripts/task-worktree integrate "<plan>" T` — reads `T`'s persisted base SHA automatically), clean up `T` (`task-worktree cleanup "<plan>" T`), mark `T: complete` in `progress.md`, and run `T`'s scoped verification on `HEAD`.
+       - Dispatch any pending downstream task `D` immediately — first extracting `$SCRATCH/task-D-brief.md` via `scripts/task-brief`, recording `D_BASE=$(git rev-parse HEAD)`, and creating `D`'s worktree from `"$D_BASE"` (always pass `"$D_BASE"` — NOT an earlier wave's `$WAVE_BASE` — to `scripts/review-package` for `D` so already-integrated commits never leak into `D`'s diff) — **if and only if ALL 3 hold**:
+         1. Every task in `D`'s `Depends On:` is already `complete` and integrated on `HEAD`,
+         2. `D`'s `Files:` set has **zero overlap** with every currently in-flight/unintegrated task's `Files:` set, AND
+         3. Total active write-capable subagents stays `<= 4`.
+       - Run the combined verification gate whenever all tasks feeding a join node complete (and after the final task integrates). *(Never use Dynamic Ready-Queue in Mode B shared workspace.)*
 
     ##### Mode B — Shared Workspace, Disjoint Files & Controller-Serialized Commits (Fallback)
     Use **ONLY** when Mode A worktrees are impractical (e.g., heavy unshareable runtime deps/services/DB locks that cannot run in a fresh worktree, or no worktree support) **AND** the project's test runner supports isolated single-file/package runs without breaking on sibling mid-edit files.
@@ -231,7 +240,7 @@ Execute waves strictly in ascending order (`Wave 1`, `Wave 2`, ..., `Wave W`). W
     5. **Parallel Disjoint Fixes & Scoped Re-Review:** Apply the Unified Per-Task Review Gate. If multiple tasks have unaccepted findings on disjoint files, dispatch their fix subagents concurrently (`Commit Mode: DEFERRED`, writing `$SCRATCH/task-N-fix-<R>-report.md`). Once returned, re-audit `git status --short` and sequentially stage/commit each fix's exact declared files (recording `FIX_BASE_N=$(git rev-parse HEAD)` immediately before that fix's commit and `FIX_HEAD_N=$(git rev-parse HEAD)` after), generate `$SCRATCH/task-N-fix-<R>.diff` over `$FIX_BASE_N..$FIX_HEAD_N` (never from `TASK_BASE_N`, which would include sibling commits), and re-review concurrently passing prior findings, `task-N-review.diff`, any earlier `task-N-fix-*.diff`, and `task-N-fix-<R>.diff`.
 
   - **Wave Verification Gate (Mandatory in Both Modes):**
-    After all tasks/sub-batches of Wave `W` are integrated/committed on feature branch `HEAD` (and after cleaning up Mode A temp worktrees), run the combined test command covering all tasks in Wave `W` (plus typecheck/build for compiled projects) on `HEAD`. Fix any integration breakage via Root-Cause Debugging + TDD before launching Wave `W+1`.
+    After all tasks/sub-batches of Wave `W` are integrated/committed on feature branch `HEAD` (and after cleaning up Mode A temp worktrees), run the combined non-interactive test command covering all tasks in Wave `W` plus `Typecheck / Build Cmd` (and `Lint Cmd` if fast) from `decisions.md` on `HEAD`. For UI waves when `ui-design.md` exists and a browser/DevTools tool is available, run the **Visual & Browser Verification Gate** (`references/02-fe-design-craft.md` Section 5). Fix any integration breakage via Root-Cause Debugging + TDD before launching Wave `W+1`.
 
 #### 3. Update `progress.md` & `plan.md` After Every Wave (or Single Task)
 - Record each completed task's Wave, Mode (`Sequential | Parallel-A | Parallel-B | Inline`), `complete` status, commit SHAs/range (`<base7>..<head7>`, or comma-separated `<sha1>, <fix-sha>` for non-contiguous Mode B fixes), `RED` failure summary, and `GREEN` pass count in `docs/[JIRA-XXX] - <Feature>/progress.md`.
@@ -248,7 +257,8 @@ Execute waves strictly in ascending order (`Wave 1`, `Wave 2`, ..., `Wave W`). W
 | *"Deadline pressure — let's parallelize 3 tasks that all edit `src/routes/index.ts`."* | **Unsafe parallelization.** Never put overlapping files in the same parallel wave. Split the shared barrel/registry into a downstream wiring wave so the 3 handlers run in parallel safely. |
 | *"Let Mode B parallel implementers run `git add` / `git commit` themselves."* | **Git race hazard.** Concurrent commits in a shared worktree trigger `.git/index.lock` failures and mixed diffs. Mode B implementers use `Commit Mode: DEFERRED`; only the controller commits. |
 | *"Run `git add -A` or `git add .` to save typing."* | **Dirty doc/file pollution.** Sweeps unstaged `plan.md`/`progress.md` or sibling files into task commits. Always stage explicit task-scoped file paths. |
-| *"Each task passed in its own worktree — skip Wave Verification and start Wave `W+1`."* | **Hidden integration regression.** Always clean up Mode A worktrees and run the combined Wave Verification Gate on integrated `HEAD` before starting the next wave. |
+| *"Each task passed in its own worktree — skip Wave Verification and start Wave `W+1`."* | **Hidden integration regression.** Always clean up Mode A worktrees and run the combined Wave Verification Gate on integrated `HEAD` before starting the next wave (or at join nodes / final integration when using Mode A Dynamic DAG Ready-Queue). |
 | *"Task 2 finished early, but I'll wait 3 minutes for Task 3 before starting Task 2's review."* | **Unnecessary stall.** In Mode A, pipeline each task's `review-package` + read-only reviewer immediately on completion whenever the harness delivers per-subagent completion events. |
 | *"I'll visually eyeball the 10-task wave plan instead of running `scripts/plan-check`."* | **Silent DAG/overlap bugs.** Always run `bash <skill-dir>/scripts/plan-check "<plan>"` before the Execution Gate. |
 | *"Context compacted — I'll restart Phase 4 from Task 1 to be safe."* | **Wasteful rework.** Always run the Phase 4 Resume Check (`progress.md` + `task-worktree list` + `git log`) and never re-dispatch `complete` tasks. |
+| *"Just run `vitest` or `npm test` — it's probably fine."* | **Wave hang hazard.** Watch-mode commands hang parallel subagents indefinitely. Always use the non-interactive commands recorded in `decisions.md` (`CI=true`, `vitest run`, `jest --watchAll=false`). |

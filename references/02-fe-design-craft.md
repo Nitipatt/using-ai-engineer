@@ -27,7 +27,7 @@ Every UI surface has one primary mode based on what user success looks like:
 
 ## 3. Write `docs/[JIRA-XXX] - <Feature>/ui-design.md`
 
-For any FE/UI task, create `ui-design.md` before `plan.md`:
+For any FE/UI task, create `ui-design.md` before `plan.md` (or alongside `brief.md` in Express Track; for tiny 1-file Express bugfixes, keep `ui-design.md` strictly scoped to the affected component and states — follow YAGNI and do not add unrelated new states outside the bug scope):
 
 ```markdown
 > **JIRA:** [JIRA-XXX] - <Feature>
@@ -80,3 +80,14 @@ Every interactive view/component MUST implement and test all applicable states:
 - **No Thick Colored Side Borders:** Avoid `border-left: 4px solid ...` on cards or alerts.
 - **No Emoji as UI Icons:** Use the project's SVG icon library with consistent stroke/weight.
 - **No Ghost Cards:** Declare elevation once (border OR shadow, not both). Keep card radii `12–16px`; reserve pills for small badges/controls.
+
+---
+
+## 5. Visual & Browser Verification Gate (When Browser / DevTools Available)
+
+Apply during the Phase 4 **Wave Verification Gate** (or Express Inline TDD) and **Phase 5/6** before claiming completion whenever `ui-design.md` exists and a live browser tool or Chrome DevTools MCP plus a runnable local preview/dev route are available. *(If no browser/DevTools tool or standalone preview route is available, record `Visual Verification: N/A (<reason>)` in `progress.md` — never fabricate visual checks. Always stop any temporary dev server started for verification before finishing.)*
+
+1. **Responsive Viewport Audit:** Render the built/dev page at **Desktop (`1280×800` or `1440×900`)** and **Mobile (`375×812`)**. Confirm zero horizontal overflow, legible contrast, proper spacing rhythm, and no clipped or overlapping elements.
+2. **Console & Network Cleanliness:** Confirm **zero uncaught console errors**, zero hydration/framework warnings, and zero unexpected `4xx`/`5xx` requests during normal interaction.
+3. **Interactive State Matrix Walkthrough:** Exercise and visually inspect every applicable state declared in `ui-design.md` (`default`, `hover`, keyboard `Tab` `focus-visible` ring, `loading`, `empty`, `error`, and `disabled`).
+4. **Log Evidence:** Record verified viewports, states exercised, and console cleanliness in `docs/[JIRA-XXX] - <Feature>/progress.md` (`## Wave Verification Log` / `## Verification Log`) and summarize in `README.md` (Phase 6). Fix any layout, focus, contrast, or console defect via Root-Cause Debugging + TDD before closing.

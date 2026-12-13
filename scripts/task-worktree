@@ -236,9 +236,12 @@ case "$cmd" in
     fi
 
     task_head=$(git rev-parse --verify --quiet "${branch}^{commit}")
+    base_file="$wt_base/.task-${n}.base"
     if [ -n "$base_ref" ]; then
       base_sha=$(git rev-parse --verify --quiet "${base_ref}^{commit}") \
         || { echo "bad BASE_REF: $base_ref" >&2; exit 2; }
+    elif [ -f "$base_file" ]; then
+      base_sha=$(cat "$base_file")
     else
       base_sha=$(git merge-base HEAD "$branch")
     fi

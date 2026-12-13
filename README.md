@@ -35,17 +35,17 @@ Most AI agents jump immediately to writing code when prompted, causing:
 ```
 ┌────────────────────────────────────────────────────────┐
 │ Phase 1: Frontier Grilling & Workspace Isolation       │
-│ • Ask 3-choice questions (JIRA ticket, branch mode,    │
-│   review loop severity threshold)                      │
+│ • Ask 3-choice questions (JIRA, Full/Express track,    │
+│   branch mode, review loop severity threshold)         │
 │ • "skip" escape hatch available                        │
-│ • Setup git worktree or branch                         │
+│ • Setup git worktree + capture non-interactive cmds    │
 └──────────────────────────┬─────────────────────────────┘
                            ▼
 ┌────────────────────────────────────────────────────────┐
-│ Phase 2: Root Cause / Spec / UI Design Craft           │
+│ Phase 2: Root Cause / Spec (or Express Brief) / UI     │
 │ • Bugfix: Root-cause debugging (reproduce & trace)     │
 │ • UI/Frontend: State matrix, design tokens, a11y       │
-│ • Builder check verification                           │
+│ • Full: spec.md + Builder Check | Express: brief.md    │
 └──────────────────────────┬─────────────────────────────┘
                            ▼
 ┌────────────────────────────────────────────────────────┐
@@ -58,24 +58,26 @@ Most AI agents jump immediately to writing code when prompted, causing:
 ┌────────────────────────────────────────────────────────┐
 │ Phase 4: Strict TDD Implementation (Wave-Parallel)     │
 │ • Resume check (progress.md + task-worktree list)      │
-│ • Dispatch independent tasks in parallel waves         │
+│ • Parallel waves + Mode A Ready-Queue & pipelined rev  │
 │ • RED: Write failing test, verify it fails             │
 │ • GREEN: Minimal code to pass                          │
 │ • REFACTOR: Clean up without changing behavior         │
-│ • Pipelined per-task reviews + wave verification gate  │
+│ • Wave verification gate (+ FE visual check if UI)     │
 │ • Update progress.md ledger with commit SHAs           │
 └──────────────────────────┬─────────────────────────────┘
                            ▼
 ┌────────────────────────────────────────────────────────┐
 │ Phase 5: Severity-Gated Code Review & Fix Loop         │
-│ • Senior staff reviewer evaluates diff against spec    │
+│ • Lockfile-filtered diffs + disk-backed compact reports│
+│ • Auto Multi-Lens parallel review (>400 lines/>8 files)│
 │ • Triage: Critical, Important, Minor                   │
 │ • Auto-fix loop resolves unaccepted severities         │
 └──────────────────────────┬─────────────────────────────┘
                            ▼
 ┌────────────────────────────────────────────────────────┐
 │ Phase 6: Final Verification, Cleanup & PR Handoff      │
-│ • Run full test suite                                  │
+│ • Run full non-interactive test/typecheck/lint suite   │
+│ • FE Visual & Browser Verification Gate (if UI)        │
 │ • Finalize README.md & PR description                  │
 │ • Delete scratch directory (.ai-engineer/<slug>/)      │
 │ • User prompt: Push & PR / Merge / Keep branch         │
@@ -91,8 +93,9 @@ All tracked project documentation is written to `docs/[JIRA-XXX] - <Feature>/`:
 ```text
 docs/[JIRA-235] - Add login page/
 ├── README.md           # Status summary, test evidence, ready-to-use PR title & body
-├── decisions.md        # Q&A log, workspace mode, review loop configuration
-├── spec.md             # Functional requirements, goals, non-goals, constraints
+├── decisions.md        # Q&A log, workflow track, non-interactive cmds & review config
+├── brief.md            # (Express Track only) Combined spec + 1-2 file TDD plan
+├── spec.md             # (Full Track) Functional requirements, goals, non-goals, constraints
 ├── root-cause.md       # (Bugfix only) Symptom trace, hypothesis, verification proof
 ├── ui-design.md        # (UI tasks only) Design tokens, interactive states, a11y
 ├── plan.md             # Bite-sized TDD tasks with dependency waves & file boundaries
@@ -242,7 +245,7 @@ using-ai-engineer/
 | `scripts/plan-check <plan.md>` | Validates DAG wave ordering, acyclic dependencies, and disjoint file ownership per wave |
 | `scripts/task-brief <plan.md> <task_num>` | Generates a standalone task brief for implementer subagents |
 | `scripts/task-worktree <cmd> <plan.md> ...` | Manages isolated per-task git worktrees (`create` with env/cache hints, `integrate`, `cleanup`, `list`) |
-| `scripts/review-package <plan.md> [base_sha] [head_sha]` | Packages git diffs and specs into a single context for reviewers |
+| `scripts/review-package [--include-generated] <plan.md> <base> <head> [out]` | Packages filtered git diffs (excluding lockfiles/generated noise by default) and prints reviewed file & diff-line counts |
 
 ---
 

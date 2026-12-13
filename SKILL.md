@@ -20,14 +20,15 @@ When `using-ai-engineer` is active, it **supersedes and replaces** `brainstormin
 
 <HARD-GATE>
 1. **Phase 1 Entry Gate (Before Any Analysis, Debugging, Spec, Plan, or Code):**
-   Your VERY FIRST action MUST be reading `references/01-grill-and-workspace.md` and asking **Phase 1 Round 1** (JIRA Card & Feature Name, Workspace Mode, Review & Auto-Fix Loop, plus initial requirement questions — each with 3 choices, Option 1 `(Recommended)`, free-text option, and the `skip` notice).
+   Your VERY FIRST action MUST be reading `references/01-grill-and-workspace.md` and asking **Phase 1 Round 1** (JIRA Card & Feature Name, Workflow Track, Workspace Mode, Review & Auto-Fix Loop, plus initial requirement questions — each with 3 choices, Option 1 `(Recommended)`, free-text option, and the `skip` notice).
    Do NOT perform codebase analysis, root-cause debugging, spec writing, planning, or coding until Round 1 is answered (or `skip` is given) AND `docs/[JIRA-XXX] - <Feature>/README.md` + `docs/[JIRA-XXX] - <Feature>/decisions.md` are created on disk.
 
-2. **Phase 2 Spec Gate (Before Any Plan or Code):**
-   Do NOT write `plan.md` or production/test code until `docs/[JIRA-XXX] - <Feature>/spec.md` (plus `root-cause.md` for bugs or `ui-design.md` for FE) is written, builder-checked, and approved by the user (unless `skip` was used).
+2. **Phase 2 Spec / Brief Gate (Before Any Plan or Code):**
+   - **Full Track:** Do NOT write `plan.md` or production/test code until `docs/[JIRA-XXX] - <Feature>/spec.md` (plus `root-cause.md` for bugs and `ui-design.md` for FE) is written, builder-checked, and approved by the user (unless `skip` was used).
+   - **Express Track (1–2 file tasks selected in Round 1):** Write combined `docs/[JIRA-XXX] - <Feature>/brief.md` (spec + inline TDD plan; plus `root-cause.md` for bugs and `ui-design.md` for FE), skip the Builder Check subagent, and pause for approval (unless `skip` was used) before coding.
 
 3. **Phase 3 Execution Gate (Before Any Implementation Code):**
-   After writing `docs/[JIRA-XXX] - <Feature>/plan.md` and `progress.md`, you MUST PAUSE and ask the user to choose the execution mode (`1. Subagent-driven`, `2. Inline / Native`, or `3. Pause at plan`) with your `(Recommended)` choice. Never start Phase 4 without the user's answer.
+   After writing `docs/[JIRA-XXX] - <Feature>/plan.md` (validated via `plan-check`) and `progress.md`, you MUST PAUSE and ask the user to choose the execution mode (`1. Subagent-driven`, `2. Inline / Native`, or `3. Pause at plan`) with your `(Recommended)` choice. Never start Phase 4 without the user's answer. *(Skipped ONLY when **Express Track** was selected in Round 1, which runs Inline TDD directly from `brief.md`.)*
 </HARD-GATE>
 
 ## Global Communication & Coding Style
@@ -44,8 +45,9 @@ Store all tracked feature documentation in `docs/[JIRA-XXX] - <Feature>/` and te
 ```text
 docs/[JIRA-235] - Add login page/
 ├── README.md              # Status, links, final test summary, ready-to-use PR title & body
-├── decisions.md           # Grill Q&A log, process config (workspace, review loop, severities) & rulings
-├── spec.md                # Functional requirements, goals/non-goals, global constraints
+├── decisions.md           # Grill Q&A log, process config, detected non-interactive commands & rulings
+├── brief.md               # (Express Track ONLY) Combined lightweight spec + 1-2 file TDD plan
+├── spec.md                # (Full Track) Functional requirements, goals/non-goals, global constraints
 ├── root-cause.md          # (Bugfix tasks ONLY) Symptom, backward trace, hypothesis, defense-in-depth
 ├── ui-design.md           # (Frontend/UI tasks ONLY) Surface mode, visual tokens, interactive states, a11y
 ├── plan.md                # Bite-sized TDD tasks (Task 1..N), dependency waves, file boundaries, interfaces
@@ -64,19 +66,21 @@ Load the matching reference file before executing each phase:
    - Ask frontier questions in rounds: **3 choices per question (Option 1 = `(Recommended)`) + free-text custom answer**.
    - Mandatory Round 1 process questions:
      - **JIRA Card & Feature Name:** e.g. `[JIRA-235] - Add login page`.
+     - **Workflow Track:** `Full 6-Phase Track` (3+ files / features / UI builds) / `Express Track` (small 1–2 file bugfix or scoped edit: combined `brief.md`, skips Builder Check & Execution Gate, Inline TDD) / `Plan-Only Track` — put the best-fitting track first as Option 1 `(Recommended)`.
      - **Workspace Mode:** `1. Git Worktree (Recommended)` / `2. New working branch` / `3. Current branch`.
      - **Review & Auto-Fix Loop:** `1. ON - accept Minor only, auto-fix Critical & Important (Recommended)` / `2. ON - accept Minor & Important, auto-fix Critical only` / `3. OFF - skip review loop`.
-   - Set up workspace, resolve git owner (`git config user.name` / `user.email`), and write `README.md` stub + `decisions.md`.
-2. **Phase 2: Root-Cause / Spec / FE Design** — Read `references/01-grill-and-workspace.md`.
-   - **If Bugfix:** Read `references/05-root-cause-debugging.md` first, complete Phases 1–3 (reproduce, backward trace, single hypothesis), and write `root-cause.md`.
+   - Set up workspace, resolve git owner (`git config user.name` / `user.email`), detect & record non-interactive `Scoped Test / Full Test / Typecheck / Lint` commands once, and write `README.md` stub + `decisions.md`.
+2. **Phase 2: Root-Cause / Spec (or Express Brief) / FE Design** — Read `references/01-grill-and-workspace.md`.
+   - **If Bugfix:** Read `references/05-root-cause-debugging.md` first, complete Phases 1–3 (reproduce, backward trace, single hypothesis), and write `root-cause.md` (mandatory in BOTH Full and Express Tracks).
    - **If Frontend/UI:** Read `references/02-fe-design-craft.md` and write `ui-design.md`.
-   - Write `spec.md`, run builder check (`prompts/builder-check-prompt.md`), and pause for user approval (unless `skip` was used).
-3. **Phase 3: Implementation Plan & Execution Gate** — Read `references/03-plan-and-execute.md`.
+   - **Full Track:** Write `spec.md`, run builder check (`prompts/builder-check-prompt.md`), and pause for user approval (unless `skip` was used).
+   - **Express Track:** Write combined `brief.md` (skip Builder Check), pause for approval (unless `skip` was used), initialize `progress.md`, and jump straight to Phase 4 Inline TDD.
+3. **Phase 3: Implementation Plan & Execution Gate (Full Track)** — Read `references/03-plan-and-execute.md`.
    - Write bite-sized TDD tasks (batching same-shape micro-tasks) with an explicit dependency graph and parallel execution waves to `plan.md`, validate via `bash <skill-dir>/scripts/plan-check`, and initialize `progress.md`.
    - **MANDATORY PAUSE:** Ask user to select **1. Subagent-driven**, **2. Inline / Native**, or **3. Pause at plan**, with `(Recommended)` reasoning (including `plan-check` wave count and max parallelism).
 4. **Phase 4: TDD Implementation** — Read `references/03-plan-and-execute.md` (and `references/05-root-cause-debugging.md` on any unexpected failure).
-   - Run the Resume Check (`progress.md` + `task-worktree list` + `git log`), then execute incomplete tasks via Subagent (`prompts/implementer-prompt.md`) — **dispatching unrelated tasks concurrently in parallel waves with safe workspace/commit isolation and pipelined per-task reviews** — or Inline, enforcing TDD (`RED` -> `GREEN` -> `REFACTOR`), root-cause debugging on failures, surgical edits, and `progress.md` updates.
+   - Run the Resume Check (`progress.md` + `task-worktree list` + `git log`), then execute incomplete tasks via Subagent (`prompts/implementer-prompt.md`) — **dispatching unrelated tasks concurrently in parallel waves (with Mode A pipelined reviews and optional Dynamic DAG Ready-Queue)** — or Inline, enforcing non-interactive commands, TDD (`RED` -> `GREEN` -> `REFACTOR`), root-cause debugging on failures, surgical edits, FE visual verification (when browser/DevTools available), and `progress.md` updates.
 5. **Phase 5: Severity-Gated Review & Fix Loop** — Read `references/04-review-and-finish.md` & `references/05-root-cause-debugging.md`.
-   - If Review Loop is ON: run Round `N` (`1..5`), save `reviews/round-N.md` with Resolution Table, investigate root cause + auto-fix via TDD ONLY if unaccepted severities exist.
+   - If Review Loop is ON: run Round `N` (`1..5`; using **Parallel Multi-Lens Review** when filtered diff `> 400` lines or `> 8` files, with disk-backed reviewer reports and compact verdicts), save `reviews/round-N.md` with Resolution Table, investigate root cause + auto-fix via TDD ONLY if unaccepted severities exist.
 6. **Phase 6: Verification, Cleanup & PR Notification** — Read `references/04-review-and-finish.md`.
-   - Run full test suite, finalize `README.md`, delete `.ai-engineer/<slug>/`, notify user, and ask: **1. Push & create PR (Recommended)** / **2. Merge locally** / **3. Keep branch as-is**.
+   - Run full non-interactive test/typecheck/lint suite (plus FE Visual Verification Gate in `references/02-fe-design-craft.md` if FE & browser available), finalize `README.md`, delete `.ai-engineer/<slug>/`, notify user, and ask: **1. Push & create PR (Recommended)** / **2. Merge locally** / **3. Keep branch as-is**.

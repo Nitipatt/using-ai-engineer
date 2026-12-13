@@ -1,12 +1,32 @@
 #!/usr/bin/env bash
-# Generate a review package (commit list, stat summary, and full diff with context)
+# Generate a review package (commit list, full stat summary, and filtered diff with context)
 # inside the git-ignored .ai-engineer/<slug>/ workspace.
+# Excludes lockfiles, minified bundles, sourcemaps, snapshots, and generated files from the diff
+# body by default (while keeping them visible in --stat) to save reviewer tokens and latency.
 #
-# Usage: review-package PLAN_FILE BASE HEAD [OUTFILE]
+# Usage: review-package [--include-generated] PLAN_FILE BASE HEAD [OUTFILE]
 set -euo pipefail
 
+include_generated=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --include-generated)
+      include_generated=1
+      shift
+      ;;
+    -*)
+      echo "unknown option: $1" >&2
+      echo "usage: review-package [--include-generated] PLAN_FILE BASE HEAD [OUTFILE]" >&2
+      exit 2
+      ;;
+    *)
+      break
+      ;;
+  esac
+done
+
 if [ $# -lt 3 ] || [ $# -gt 4 ]; then
-  echo "usage: review-package PLAN_FILE BASE HEAD [OUTFILE]" >&2
+  echo "usage: review-package [--include-generated] PLAN_FILE BASE HEAD [OUTFILE]" >&2
   exit 2
 fi
 
@@ -28,6 +48,42 @@ else
   out="$dir/review-$(git rev-parse --short "$base")..$(git rev-parse --short "$head").diff"
 fi
 
+exclude_specs=(
+  ':(exclude,glob)**/package-lock.json'
+  ':(exclude,glob)**/pnpm-lock.yaml'
+  ':(exclude,glob)**/yarn.lock'
+  ':(exclude,glob)**/bun.lock'
+  ':(exclude,glob)**/bun.lockb'
+  ':(exclude,glob)**/Cargo.lock'
+  ':(exclude,glob)**/poetry.lock'
+  ':(exclude,glob)**/uv.lock'
+  ':(exclude,glob)**/Gemfile.lock'
+  ':(exclude,glob)**/composer.lock'
+  ':(exclude,glob)**/go.sum'
+  ':(exclude,glob)**/*.min.js'
+  ':(exclude,glob)**/*.min.css'
+  ':(exclude,glob)**/*.map'
+  ':(exclude,glob)**/*.snap'
+  ':(exclude,glob)**/*.generated.*'
+  ':(exclude,glob)**/*.pb.go'
+  ':(exclude,glob)**/*_pb2.py'
+)
+
+all_files=$(git diff --name-only "${base}..${head}")
+total_files=$(printf '%s\n' "$all_files" | awk 'NF{c++} END{print c+0}')
+
+if [ "$include_generated" -eq 1 ]; then
+  filtered_files="$all_files"
+  diff_body=$(git diff -U10 "${base}..${head}")
+else
+  filtered_files=$(git diff --name-only "${base}..${head}" -- . "${exclude_specs[@]}")
+  diff_body=$(git diff -U10 "${base}..${head}" -- . "${exclude_specs[@]}")
+fi
+
+reviewed_files=$(printf '%s\n' "$filtered_files" | awk 'NF{c++} END{print c+0}')
+excluded_count=$((total_files - reviewed_files))
+diff_lines=$(printf '%s\n' "$diff_body" | awk '/^[+-]/ && !/^(\+\+\+|---)/ {c++} END{print c+0}')
+
 {
   echo "# Review package: ${base}..${head}"
   echo
@@ -36,10 +92,29 @@ fi
   echo
   echo "## Files changed"
   git diff --stat "${base}..${head}"
+  if [ "$excluded_count" -gt 0 ]; then
+    echo
+    echo "## Excluded lock/generated files (${excluded_count} omitted from diff body; pass --include-generated to expand)"
+    while IFS= read -r f; do
+      [ -n "$f" ] || continue
+      if ! printf '%s\n' "$filtered_files" | grep -Fxq "$f"; then
+        echo "- \`${f}\`"
+      fi
+    done <<< "$all_files"
+  fi
   echo
   echo "## Diff"
-  git diff -U10 "${base}..${head}"
+  if [ -n "$diff_body" ]; then
+    printf '%s\n' "$diff_body"
+  else
+    echo "(all changed files were excluded lock/generated files)"
+  fi
 } > "$out"
 
 commits=$(git rev-list --count "${base}..${head}")
-echo "wrote ${out}: ${commits} commit(s), $(wc -c < "$out" | tr -d ' ') bytes"
+bytes=$(wc -c < "$out" | tr -d ' ')
+if [ "$excluded_count" -gt 0 ]; then
+  echo "wrote ${out}: ${commits} commit(s), ${reviewed_files} reviewed file(s), ${diff_lines} changed diff line(s), ${bytes} bytes (excluded ${excluded_count} lock/generated file(s))"
+else
+  echo "wrote ${out}: ${commits} commit(s), ${reviewed_files} reviewed file(s), ${diff_lines} changed diff line(s), ${bytes} bytes"
+fi
